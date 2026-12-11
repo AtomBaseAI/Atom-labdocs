@@ -12,10 +12,10 @@ const jetbrainsMono = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "LabDoc — Interactive Lab Procedure Documentation",
+  title: "Atom LabDocs — Interactive Lab Procedure Documentation",
   description: "Document and present lab procedures as slide-based modules with rich text, code snippets. Built by ATOM.",
   keywords: ["lab", "documentation", "slides", "education", "procedure"],
-  authors: [{ name: "LabDoc" }],
+  authors: [{ name: "Atom" }],
   icons: {
     icon: "/favicon.ico",
   },

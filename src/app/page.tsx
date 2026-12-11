@@ -23,6 +23,7 @@ import {
   Loader2,
   ChevronDown,
   UserRound,
+  Hexagon,
 } from "lucide-react";
 import { toast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
@@ -87,12 +88,12 @@ export default function Home() {
         <div className="flex h-16 w-full items-center justify-between gap-3 px-4 md:px-6">
           <div className="flex items-center gap-2.5">
             <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-primary text-primary-foreground">
-              <FlaskRound className="h-5 w-5" />
+              <Hexagon className="h-5 w-5" />
             </div>
             <div className="leading-tight">
-              <p className="text-base font-bold tracking-tight">LabDoc</p>
+              <p className="text-base font-bold tracking-tight">Atom LabDocs</p>
               <p className="hidden text-[11px] text-muted-foreground sm:block">
-                Interactive lab procedure documentation
+                Interactive lab documentations by ATOM OSS
               </p>
             </div>
           </div>
