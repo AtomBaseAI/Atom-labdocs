@@ -16,6 +16,16 @@ import {
 import { RichTextEditor } from "@/components/lab/rich-text-editor";
 import { CodeBlock } from "@/components/lab/code-block";
 import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import {
   GripVertical,
   Trash2,
   ImagePlus,
@@ -125,6 +135,7 @@ function syncLegacyFromBlocks(blocks: StepBlock[]) {
 }
 
 export function StepEditor({ step, onChange, onDelete, dragging }: Props) {
+  const [confirmDelete, setConfirmDelete] = useState(false);
   // Resolve the effective blocks: use step.blocks, or migrate from legacy,
   // or default to 1-of-each for a fresh empty step.
   const blocks = useMemo<StepBlock[]>(() => {
@@ -198,7 +209,13 @@ export function StepEditor({ step, onChange, onDelete, dragging }: Props) {
           placeholder="Step title"
           className="h-9 flex-1 font-medium"
         />
-        <Button variant="ghost" size="icon" className="h-9 w-9 text-destructive" onClick={onDelete}>
+        <Button
+          variant="ghost"
+          size="icon"
+          className="h-9 w-9 text-destructive"
+          onClick={() => setConfirmDelete(true)}
+          title="Delete step"
+        >
           <Trash2 className="h-4 w-4" />
         </Button>
       </div>
@@ -217,6 +234,28 @@ export function StepEditor({ step, onChange, onDelete, dragging }: Props) {
           </div>
         ))}
       </div>
+
+      {/* Confirm before deleting the step (prevents accidental deletes) */}
+      <AlertDialog open={confirmDelete} onOpenChange={setConfirmDelete}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete step?</AlertDialogTitle>
+            <AlertDialogDescription>
+              This permanently deletes step {step.order + 1} (“{step.title || "Untitled step"}”)
+              including all its descriptions, code snippets and images.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel className="cursor-pointer">Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={onDelete}
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90 text-white cursor-pointer"
+            >
+              Delete
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

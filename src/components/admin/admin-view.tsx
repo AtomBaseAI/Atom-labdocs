@@ -54,6 +54,7 @@ import {
   ImportExportSection,
   ExportCourseButton,
 } from "@/components/admin/import-export-section";
+import { UserManagementSection } from "@/components/admin/user-management-section";
 import type { Course, CourseGroup, Lab, Module } from "@/lib/types";
 import { courseAccent, DEFAULT_ACCENT } from "@/lib/types";
 import type { LabLinkType } from "@/lib/types";
@@ -86,6 +87,7 @@ import {
   FileDown,
   Database,
   Home,
+  Users,
 } from "lucide-react";
 import {
   DropdownMenu,
@@ -504,7 +506,7 @@ function CourseTreeItem({
                           <ChevronRight className="h-3 w-3 shrink-0 text-muted-foreground" />
                         )}
                         <FlaskConical className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-                        <span className="truncate">{lab.title}</span>
+                        <span className="max-w-[60%] truncate">{lab.title}</span>
                         {lab.hidden && (
                           <span className="shrink-0 rounded bg-amber-500/15 px-1 py-0.5 text-[9px] font-semibold uppercase text-amber-700 dark:text-amber-400">
                             Hidden
@@ -517,6 +519,15 @@ function CourseTreeItem({
                         )}
                       </button>
                     </CollapsibleTrigger>
+                    {/* Lab actions stay pinned to the right of the row — the
+                        title above caps at 60% so even long lab names can't
+                        push these icons out of the sidebar. */}
+                    <div className="flex shrink-0 items-center gap-0.5">
+                      <EyeToggle kind="lab" id={lab.id} hidden={lab.hidden} className="h-6 w-6" />
+                      <LockToggle kind="lab" id={lab.id} locked={lab.locked} className="h-6 w-6" />
+                      <EditLabDialog lab={lab} iconOnly compact />
+                      <DeleteLabButton lab={lab} compact />
+                    </div>
                   </div>
                   <CollapsibleContent>
                     <div className="ml-3 border-l pl-2">
@@ -776,6 +787,19 @@ function OverviewPanel({
           </AccordionTrigger>
           <AccordionContent>
             <ImportExportSection embedded />
+          </AccordionContent>
+        </AccordionItem>
+
+        {/* 4. User management — below Import / Export */}
+        <AccordionItem value="users" className="border bg-card px-5 last:border-b">
+          <AccordionTrigger className="hover:no-underline py-4">
+            <div className="flex items-center gap-2">
+              <Users className="h-4 w-4 text-primary" />
+              <span className="text-sm font-semibold">User Management</span>
+            </div>
+          </AccordionTrigger>
+          <AccordionContent>
+            <UserManagementSection />
           </AccordionContent>
         </AccordionItem>
       </Accordion>
@@ -1396,7 +1420,7 @@ function SortableLabRow({
   );
 }
 
-function DeleteLabButton({ lab }: { lab: Lab }) {
+function DeleteLabButton({ lab, compact }: { lab: Lab; compact?: boolean }) {
   const qc = useQueryClient();
   const [open, setOpen] = useState(false);
   const del = useMutation({
@@ -1413,11 +1437,11 @@ function DeleteLabButton({ lab }: { lab: Lab }) {
       <Button
         variant="ghost"
         size="icon"
-        className="h-8 w-8 text-muted-foreground hover:text-destructive"
+        className={compact ? "h-6 w-6 text-muted-foreground hover:text-destructive" : "h-8 w-8 text-muted-foreground hover:text-destructive"}
         onClick={() => setOpen(true)}
         title="Delete lab"
       >
-        <Trash2 className="h-4 w-4" />
+        <Trash2 className={compact ? "h-3.5 w-3.5" : "h-4 w-4"} />
       </Button>
       <AlertDialog open={open} onOpenChange={setOpen}>
         <AlertDialogContent>
@@ -1883,7 +1907,7 @@ function EditCourseDialog({ course, compact, asItem }: { course: Course; compact
   );
 }
 
-function EditLabDialog({ lab, asItem, iconOnly }: { lab: Lab; asItem?: boolean; iconOnly?: boolean }) {
+function EditLabDialog({ lab, asItem, iconOnly, compact }: { lab: Lab; asItem?: boolean; iconOnly?: boolean; compact?: boolean }) {
   const qc = useQueryClient();
   const [open, setOpen] = useState(false);
   const [title, setTitle] = useState(lab.title);
@@ -1918,11 +1942,11 @@ function EditLabDialog({ lab, asItem, iconOnly }: { lab: Lab; asItem?: boolean; 
     <Button
       variant="ghost"
       size="icon"
-      className="h-8 w-8"
+      className={compact ? "h-6 w-6" : "h-8 w-8"}
       onClick={() => setOpen(true)}
       title="Edit lab"
     >
-      <Pencil className="h-4 w-4" />
+      <Pencil className={compact ? "h-3.5 w-3.5" : "h-4 w-4"} />
     </Button>
   ) : (
     <Button variant="outline" size="sm" className="gap-1.5" onClick={() => setOpen(true)}>

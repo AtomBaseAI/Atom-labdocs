@@ -46,6 +46,8 @@ export async function GET(
     order: mod.order,
     hidden: mod.hidden,
     locked: mod.locked,
+    flowHidden: mod.flowHidden,
+    outputHidden: mod.outputHidden,
     steps: mod.steps.map((s) => serializeStep(s)),
   });
 

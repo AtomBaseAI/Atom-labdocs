@@ -72,6 +72,10 @@ export type Module = {
   order: number;
   hidden: boolean;
   locked: boolean;
+  // Per-section visibility — hide the flow diagram / output slide from the
+  // public view (admins always see everything in the editor).
+  flowHidden: boolean;
+  outputHidden: boolean;
   createdAt: string;
   updatedAt: string;
   steps?: Step[];
@@ -112,6 +116,29 @@ export type Step = {
 };
 
 export const DEFAULT_ACCENT = "#0d9488";
+
+// ─── Admin accounts (user management) ───
+export type AdminRole = "superadmin" | "admin";
+
+export type AdminUser = {
+  id: string;
+  email: string;
+  name: string;
+  role: AdminRole;
+  createdAt: string;
+  updatedAt: string;
+};
+
+// Whether the public view should show the "Overview & Flow" slide for a
+// module. The slide is hidden when the admin hid the flow diagram and there
+// is no overview text left to show on it.
+export function hasOverviewSlide(
+  m: Pick<Module, "overview" | "flowHidden">
+): boolean {
+  if (!m.flowHidden) return true;
+  const text = (m.overview ?? "").replace(/<[^>]*>/g, "").trim();
+  return text.length > 0;
+}
 
 // Resolve the accent color for a course from its Course Group.
 // Courses no longer carry their own color — they inherit the group's color.

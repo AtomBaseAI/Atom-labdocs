@@ -7,6 +7,7 @@ import { RichTextRenderer } from "@/components/lab/rich-text-renderer";
 import { CodeBlock } from "@/components/lab/code-block";
 import { FlowDiagram } from "@/components/lab/flow-diagram";
 import type { CodeSnippet, FlowNode, Module, Step, StepBlock } from "@/lib/types";
+import { hasOverviewSlide } from "@/lib/types";
 import {
   ChevronLeft,
   ChevronRight,
@@ -47,14 +48,30 @@ function parseFlow(flow: string | null): FlowNode[] | null {
 
 export function SlideViewer({ module, courseTitle, labTitle, accent = "#0d9488" }: Props) {
   const slides = useMemo<Slide[]>(() => {
-    const flow = parseFlow(module.flow);
+    // Admins can hide the flow diagram and/or the whole output slide from the
+    // public view (per-module flags). When the flow is hidden and the module
+    // has no overview text, the entire "Overview & Flow" slide is skipped.
+    const flow = module.flowHidden ? null : parseFlow(module.flow);
     const steps = module.steps ?? [];
     const list: Slide[] = [
       { kind: "title", title: module.title, explanation: module.explanation },
-      { kind: "overview", overview: module.overview, flow },
-      ...steps.map<Slide>((s, i) => ({ kind: "step", step: s, index: i, total: steps.length })),
-      { kind: "output", output: module.output, outputCode: module.outputCode, outputCodeLang: module.outputCodeLang, outputImage: module.outputImage, outputImageCaption: module.outputImageCaption },
     ];
+    if (hasOverviewSlide(module)) {
+      list.push({ kind: "overview", overview: module.overview, flow });
+    }
+    list.push(
+      ...steps.map<Slide>((s, i) => ({ kind: "step", step: s, index: i, total: steps.length }))
+    );
+    if (!module.outputHidden) {
+      list.push({
+        kind: "output",
+        output: module.output,
+        outputCode: module.outputCode,
+        outputCodeLang: module.outputCodeLang,
+        outputImage: module.outputImage,
+        outputImageCaption: module.outputImageCaption,
+      });
+    }
     return list;
   }, [module]);
 

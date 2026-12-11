@@ -1595,6 +1595,7 @@ function parseExportFileClient(raw: unknown): ExportFile {
       code: isStrOrNull(s.code) ? s.code : null,
       codeLang: isStrOrNull(s.codeLang) ? s.codeLang : null,
       snippets: isStrOrNull(s.snippets) ? s.snippets : null,
+      blocks: isStrOrNull(s.blocks) ? s.blocks : null,
       image: isStrOrNull(s.image) ? s.image : null,
       imageFileId: isStrOrNull(s.imageFileId) ? s.imageFileId : null,
       imageCaption: isStrOrNull(s.imageCaption) ? s.imageCaption : null,
@@ -1622,6 +1623,9 @@ function parseExportFileClient(raw: unknown): ExportFile {
       outputImageCaption: isStrOrNull(m.outputImageCaption) ? m.outputImageCaption : null,
       order: isNum(m.order) ? m.order : idx,
       hidden: isBool(m.hidden) ? m.hidden : false,
+      locked: isBool(m.locked) ? m.locked : false,
+      flowHidden: isBool(m.flowHidden) ? m.flowHidden : false,
+      outputHidden: isBool(m.outputHidden) ? m.outputHidden : false,
       steps,
     };
   }
@@ -1638,6 +1642,7 @@ function parseExportFileClient(raw: unknown): ExportFile {
       description: isStrOrNull(l.description) ? l.description : null,
       order: isNum(l.order) ? l.order : idx,
       hidden: isBool(l.hidden) ? l.hidden : false,
+      locked: isBool(l.locked) ? l.locked : false,
       linkType: isStr(l.linkType) ? l.linkType : "none",
       linkUrl: isStrOrNull(l.linkUrl) ? l.linkUrl : null,
       modules,
@@ -1663,6 +1668,7 @@ function parseExportFileClient(raw: unknown): ExportFile {
       color: isStrOrNull(c.color) ? c.color : null,
       order: isNum(c.order) ? c.order : idx,
       hidden: isBool(c.hidden) ? c.hidden : false,
+      locked: isBool(c.locked) ? c.locked : false,
       groupName: gn,
       labs,
     };

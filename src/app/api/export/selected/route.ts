@@ -143,6 +143,7 @@ export async function POST(req: NextRequest) {
           color: c.color,
           order: c.order,
           hidden: c.hidden,
+          locked: c.locked,
           labs: c.labs
             .filter((l) => selLabs.has(l.id))
             .map((l) =>
@@ -150,6 +151,7 @@ export async function POST(req: NextRequest) {
                 title: l.title,
                 order: l.order,
                 hidden: l.hidden,
+                locked: l.locked,
                 linkType: l.linkType,
                 linkUrl: l.linkUrl,
                 modules: l.modules
@@ -168,6 +170,9 @@ export async function POST(req: NextRequest) {
                       outputImageCaption: m.outputImageCaption,
                       order: m.order,
                       hidden: m.hidden,
+                      locked: m.locked,
+                      flowHidden: m.flowHidden,
+                      outputHidden: m.outputHidden,
                       steps: m.steps.map((s) => serializeStep(s)),
                     })
                   ),

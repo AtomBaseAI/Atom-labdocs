@@ -1,11 +1,23 @@
 "use client";
 
-import { useEffect, useRef, useState, useCallback } from "react";
+import { useRef, useState, useCallback } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Switch } from "@/components/ui/switch";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { toast } from "@/hooks/use-toast";
 import { RichTextEditor } from "@/components/lab/rich-text-editor";
 import { FlowEditor } from "@/components/lab/flow-editor";
 import { StepEditor } from "@/components/admin/step-editor";
@@ -42,7 +54,6 @@ import {
   Terminal,
   Plus,
   Save,
-  Check,
   Loader2,
   GripVertical,
   Eye,
@@ -80,13 +91,15 @@ export function ModuleEditor({ moduleId }: Props) {
   const [outputImage, setOutputImage] = useState<string | null>(null);
   const [outputImageFileId, setOutputImageFileId] = useState<string | null>(null);
   const [outputImageCaption, setOutputImageCaption] = useState("");
+  // Per-section visibility for the public view
+  const [flowHidden, setFlowHidden] = useState(false);
+  const [outputHidden, setOutputHidden] = useState(false);
   const [showOutputPreview, setShowOutputPreview] = useState(false);
   const [steps, setSteps] = useState<Step[]>([]);
-  const [saveState, setSaveState] = useState<"idle" | "saving" | "saved">("idle");
+  const [saving, setSaving] = useState(false);
   const [tab, setTab] = useState("explanation");
-  const [initialized, setInitialized] = useState(false);
   const [hydratedId, setHydratedId] = useState<string | null>(null);
-  const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [confirmRemoveImage, setConfirmRemoveImage] = useState(false);
 
   // Hydrate local editable state when server data arrives (adjusting state during render)
   if (query.data && query.data.id !== hydratedId) {
@@ -106,6 +119,8 @@ export function ModuleEditor({ moduleId }: Props) {
     setOutputImage(query.data.outputImage ?? null);
     setOutputImageFileId(query.data.outputImageFileId ?? null);
     setOutputImageCaption(query.data.outputImageCaption ?? "");
+    setFlowHidden(query.data.flowHidden ?? false);
+    setOutputHidden(query.data.outputHidden ?? false);
     // Parse snippets + blocks JSON strings from server data into arrays on each step
     setSteps(query.data.steps.map((s) => {
       const parsedSnippets: CodeSnippet[] | null = s.snippets
@@ -116,16 +131,15 @@ export function ModuleEditor({ moduleId }: Props) {
         : null;
       return { ...s, snippets: parsedSnippets, blocks: parsedBlocks };
     }));
-    setInitialized(true);
   }
 
-  // Debounced auto-save for module text fields (syncs to the server = external system)
-  useEffect(() => {
-    if (!initialized) return;
-    if (saveTimer.current) clearTimeout(saveTimer.current);
-    saveTimer.current = setTimeout(async () => {
-      setSaveState("saving");
-      await fetch("/api/modules/" + moduleId, {
+  // Manual save — replaces the old debounced auto-save. The editor only
+  // writes to the server when the admin clicks the sticky "Save module"
+  // button at the bottom, with a spinner while saving and a toast result.
+  const saveModule = async () => {
+    setSaving(true);
+    try {
+      const res = await fetch("/api/modules/" + moduleId, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -139,18 +153,27 @@ export function ModuleEditor({ moduleId }: Props) {
           outputImage,
           outputImageFileId,
           outputImageCaption: outputImageCaption || null,
+          flowHidden,
+          outputHidden,
         }),
       });
-      setSaveState("saved");
+      if (!res.ok) throw new Error("Save failed");
       qc.invalidateQueries({ queryKey: ["admin-module", moduleId] });
       qc.invalidateQueries({ queryKey: ["module", moduleId] });
       qc.invalidateQueries({ queryKey: ["lab"] });
-      setTimeout(() => setSaveState("idle"), 1500);
-    }, 800);
-    return () => {
-      if (saveTimer.current) clearTimeout(saveTimer.current);
-    };
-  }, [title, explanation, overview, flow, output, outputCode, outputCodeLang, outputImage, outputImageFileId, outputImageCaption, moduleId, qc, initialized]);
+      qc.invalidateQueries({ queryKey: ["admin-lab-nested"] });
+      qc.invalidateQueries({ queryKey: ["course"] });
+      toast({ title: "Module saved", description: "All changes are live." });
+    } catch {
+      toast({
+        title: "Save failed",
+        description: "Could not save the module. Please try again.",
+        variant: "destructive",
+      });
+    } finally {
+      setSaving(false);
+    }
+  };
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 5 } })
@@ -283,8 +306,9 @@ export function ModuleEditor({ moduleId }: Props) {
 
   return (
     <div className="space-y-4">
-      {/* Header */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+      {/* Header — auto-save indicator removed; saving is manual via the
+          sticky button at the bottom of the editor */}
+      <div className="flex flex-col gap-3">
         <div className="flex-1">
           <Label className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
             Module title
@@ -294,23 +318,6 @@ export function ModuleEditor({ moduleId }: Props) {
             onChange={(e) => setTitle(e.target.value)}
             className="mt-1 h-10 text-lg font-semibold"
           />
-        </div>
-        <div className="flex items-center gap-1.5 self-end rounded-lg border bg-muted/30 px-3 py-1.5 text-xs">
-          {saveState === "saving" && (
-            <>
-              <Loader2 className="h-3.5 w-3.5 animate-spin" /> Saving...
-            </>
-          )}
-          {saveState === "saved" && (
-            <>
-              <Check className="h-3.5 w-3.5 text-emerald-500" /> Saved
-            </>
-          )}
-          {saveState === "idle" && (
-            <>
-              <Save className="h-3.5 w-3.5 text-muted-foreground" /> Auto-save
-            </>
-          )}
         </div>
       </div>
 
@@ -367,6 +374,21 @@ export function ModuleEditor({ moduleId }: Props) {
                 </Label>
                 <FlowEditor value={flow} onChange={setFlow} />
               </div>
+              <div className="flex items-center justify-between gap-3 rounded-lg border bg-muted/20 px-3 py-2.5">
+                <div>
+                  <Label className="flex items-center gap-1.5 text-xs font-medium">
+                    <Eye className="h-3.5 w-3.5" /> Flow visible to users
+                  </Label>
+                  <p className="mt-0.5 text-[11px] text-muted-foreground">
+                    Turn off to hide the flow diagram / flow slide from the public view. Admins still see it here.
+                  </p>
+                </div>
+                <Switch
+                  checked={!flowHidden}
+                  onCheckedChange={(v) => setFlowHidden(!v)}
+                  aria-label="Toggle flow visibility for users"
+                />
+              </div>
             </div>
           </SectionShell>
         </TabsContent>
@@ -405,6 +427,21 @@ export function ModuleEditor({ moduleId }: Props) {
             description="What should learners observe after completing the procedure? Add rich text, code snippets, and images."
           >
             <div className="space-y-4">
+              <div className="flex items-center justify-between gap-3 rounded-lg border bg-muted/20 px-3 py-2.5">
+                <div>
+                  <Label className="flex items-center gap-1.5 text-xs font-medium">
+                    <Eye className="h-3.5 w-3.5" /> Output slide visible to users
+                  </Label>
+                  <p className="mt-0.5 text-[11px] text-muted-foreground">
+                    Turn off to hide the entire output slide from the public view. Admins still see it here.
+                  </p>
+                </div>
+                <Switch
+                  checked={!outputHidden}
+                  onCheckedChange={(v) => setOutputHidden(!v)}
+                  aria-label="Toggle output slide visibility for users"
+                />
+              </div>
               <div>
                 <Label className="mb-1.5 block text-xs font-medium text-muted-foreground">
                   Output description
@@ -478,7 +515,7 @@ export function ModuleEditor({ moduleId }: Props) {
                       variant="secondary"
                       size="icon"
                       className="absolute right-2 top-2 h-7 w-7"
-                      onClick={handleRemoveOutputImage}
+                      onClick={() => setConfirmRemoveImage(true)}
                     >
                       <X className="h-4 w-4" />
                     </Button>
@@ -508,6 +545,51 @@ export function ModuleEditor({ moduleId }: Props) {
           </SectionShell>
         </TabsContent>
       </Tabs>
+
+      {/* Sticky save button — pinned to the bottom of the content area so it
+          stays reachable on every tab while scrolling. */}
+      <div className="sticky bottom-4 z-20">
+        <div className="flex justify-end">
+          <Button
+            onClick={saveModule}
+            disabled={saving}
+            className="gap-2 shadow-lg"
+            size="lg"
+          >
+            {saving ? (
+              <>
+                <Loader2 className="h-4 w-4 animate-spin" /> Saving...
+              </>
+            ) : (
+              <>
+                <Save className="h-4 w-4" /> Save module
+              </>
+            )}
+          </Button>
+        </div>
+      </div>
+
+      {/* Confirm before permanently deleting the output image */}
+      <AlertDialog open={confirmRemoveImage} onOpenChange={setConfirmRemoveImage}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Remove output image?</AlertDialogTitle>
+            <AlertDialogDescription>
+              The image will be permanently deleted from ImageKit storage and removed
+              from this module.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel className="cursor-pointer">Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => handleRemoveOutputImage()}
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90 text-white cursor-pointer"
+            >
+              Remove
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

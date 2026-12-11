@@ -152,6 +152,8 @@ export async function POST(req: NextRequest) {
             order: mod.order,
             hidden: mod.hidden,
             locked: mod.locked,
+            flowHidden: mod.flowHidden,
+            outputHidden: mod.outputHidden,
           },
         });
         created.modules += 1;
@@ -340,6 +342,8 @@ export async function POST(req: NextRequest) {
             order: mod.order,
             hidden: mod.hidden,
             locked: mod.locked,
+            flowHidden: mod.flowHidden,
+            outputHidden: mod.outputHidden,
           },
         });
         created.modules += 1;

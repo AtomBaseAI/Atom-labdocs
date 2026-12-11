@@ -69,6 +69,8 @@ export type ModuleExport = {
   order: number;
   hidden: boolean;
   locked: boolean;
+  flowHidden: boolean;
+  outputHidden: boolean;
   steps: StepExport[];
 };
 
@@ -186,6 +188,8 @@ export function serializeModule(
     order: number;
     hidden: boolean;
     locked: boolean;
+    flowHidden: boolean;
+    outputHidden: boolean;
     steps: ReturnType<typeof serializeStep>[];
   }
 ): ModuleExport {
@@ -203,6 +207,8 @@ export function serializeModule(
     order: m.order,
     hidden: m.hidden,
     locked: m.locked,
+    flowHidden: m.flowHidden,
+    outputHidden: m.outputHidden,
     steps: m.steps,
   };
 }
@@ -316,6 +322,8 @@ export function parseModuleExport(v: unknown, idx: number): ModuleExport | null 
     order: isNum(o.order) ? o.order : idx,
     hidden: isBool(o.hidden) ? o.hidden : false,
     locked: isBool(o.locked) ? o.locked : false,
+    flowHidden: isBool(o.flowHidden) ? o.flowHidden : false,
+    outputHidden: isBool(o.outputHidden) ? o.outputHidden : false,
     steps,
   };
 }

@@ -10,7 +10,7 @@ import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { SlideViewer } from "@/components/lab/slide-viewer";
 import type { Course, CourseGroup, Lab, Module, Step } from "@/lib/types";
-import { DEFAULT_ACCENT, courseAccent } from "@/lib/types";
+import { DEFAULT_ACCENT, courseAccent, hasOverviewSlide } from "@/lib/types";
 import {
   ChevronRight,
   FlaskConical,
@@ -581,7 +581,10 @@ function ModuleCard({
   onClick: () => void;
 }) {
   const stepCount = module._count?.steps ?? 0;
-  const slideCount = stepCount + 3; // title, overview, steps, output
+  // title slide + overview slide (skipped when the flow is hidden and there
+  // is no overview text) + step slides + output slide (unless hidden)
+  const slideCount =
+    stepCount + 1 + (hasOverviewSlide(module) ? 1 : 0) + (module.outputHidden ? 0 : 1);
   return (
     <Card
       className={cn(CARD_OUTER, "p-0", module.locked && "cursor-not-allowed")}

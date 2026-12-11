@@ -6,9 +6,23 @@ generator client {
 }
 
 datasource db {
-  provider  = "postgresql"
-  url       = env("DATABASE_URL")
-  directUrl = env("DIRECT_URL")
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// Admin panel accounts. Two roles:
+//   "superadmin" — manages admin accounts (add/edit/delete/reset password)
+//   "admin"      — manages content only; can change own name & password
+model AdminUser {
+  id        String   @id @default(cuid())
+  email     String   @unique
+  name      String
+  password  String // scrypt hash in "salt:hash" form — never store plain text
+  role      String   @default("admin") // "superadmin" | "admin"
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@map("admin_users")
 }
 
 model CourseGroup {
@@ -84,6 +98,10 @@ model Module {
   order             Int      @default(0)
   hidden      Boolean  @default(false) // hide from public view entirely
   locked      Boolean  @default(false) // visible in public but can't be opened
+  // Per-section visibility: hide the flow diagram / output slide from the
+  // public view while admins still see everything in the editor.
+  flowHidden   Boolean  @default(false) @map("flow_hidden")
+  outputHidden Boolean  @default(false) @map("output_hidden")
   steps       Step[]
   createdAt   DateTime @default(now()) @map("created_at")
   updatedAt   DateTime @updatedAt @map("updated_at")
