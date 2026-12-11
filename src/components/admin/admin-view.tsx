@@ -55,6 +55,7 @@ import {
   ExportCourseButton,
 } from "@/components/admin/import-export-section";
 import { UserManagementSection } from "@/components/admin/user-management-section";
+import { EndpointAccessSection } from "@/components/admin/endpoint-access-section";
 import type { Course, CourseGroup, Lab, Module } from "@/lib/types";
 import { courseAccent, DEFAULT_ACCENT } from "@/lib/types";
 import type { LabLinkType } from "@/lib/types";
@@ -88,6 +89,7 @@ import {
   Database,
   Home,
   Users,
+  Link2,
 } from "lucide-react";
 import {
   DropdownMenu,
@@ -216,7 +218,11 @@ export function AdminView() {
             </div>
             <CreateCourseDialog compact />
           </div>
-          <ScrollArea className="flex-1">
+          {/* data-tree-scroll: the Radix viewport wrapper uses display:table
+              (sizes from content), so a long nowrap title inflates every row
+              and pushes the action icons out of view. The globals.css rule
+              forces it back to display:block for this vertical-only area. */}
+          <ScrollArea className="flex-1" data-tree-scroll="">
             <div className="p-2">
               {coursesQuery.isLoading ? (
                 <div className="space-y-2 p-2">
@@ -311,12 +317,7 @@ function GroupedCourseTree({
   const ungrouped = courses.filter((c) => !c.groupId);
   if (ungrouped.length > 0) grouped.push({ group: null, items: ungrouped });
 
-  // Default-open any group containing the selected course.
-  const defaultValues: string[] = grouped
-    .map((sec, i) =>
-      sec.items.some((c) => c.id === selectedCourseId) ? `grp-${i}` : null
-    )
-    .filter((v): v is string => v !== null);
+  // All group accordions start collapsed (the admin expands what they need).
 
   const treeItemProps = {
     selectedCourseId,
@@ -340,7 +341,6 @@ function GroupedCourseTree({
   return (
     <Accordion
       type="multiple"
-      defaultValue={defaultValues}
       className="w-full"
     >
       {grouped.map((section, i) => {
@@ -438,7 +438,7 @@ function CourseTreeItem({
               <ChevronRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
             )}
             <BookText className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-            <span className="truncate">{course.title}</span>
+            <span className="max-w-[60%] truncate">{course.title}</span>
             {course.hidden && (
               <span className="shrink-0 rounded bg-amber-500/15 px-1.5 py-0.5 text-[9px] font-semibold uppercase text-amber-700 dark:text-amber-400">
                 Hidden
@@ -451,7 +451,9 @@ function CourseTreeItem({
             )}
           </button>
         </CollapsibleTrigger>
-        <div className="flex shrink-0 items-center gap-0.5 opacity-0 transition group-hover:opacity-100">
+        {/* Hover-reveal actions: invisible (and unclickable) until the user
+            hovers the row, so the title gets the full width while idle. */}
+        <div className="pointer-events-none flex shrink-0 items-center gap-0.5 opacity-0 transition group-hover:pointer-events-auto group-hover:opacity-100 focus-within:pointer-events-auto focus-within:opacity-100">
           <EyeToggle kind="course" id={course.id} hidden={course.hidden} />
           <LockToggle kind="course" id={course.id} locked={course.locked} />
           <EditCourseDialog course={course} compact />
@@ -519,10 +521,10 @@ function CourseTreeItem({
                         )}
                       </button>
                     </CollapsibleTrigger>
-                    {/* Lab actions stay pinned to the right of the row — the
+                    {/* Lab actions are pinned right and hover-revealed. The
                         title above caps at 60% so even long lab names can't
                         push these icons out of the sidebar. */}
-                    <div className="flex shrink-0 items-center gap-0.5">
+                    <div className="pointer-events-none flex shrink-0 items-center gap-0.5 opacity-0 transition group-hover:pointer-events-auto group-hover:opacity-100 focus-within:pointer-events-auto focus-within:opacity-100">
                       <EyeToggle kind="lab" id={lab.id} hidden={lab.hidden} className="h-6 w-6" />
                       <LockToggle kind="lab" id={lab.id} locked={lab.locked} className="h-6 w-6" />
                       <EditLabDialog lab={lab} iconOnly compact />
@@ -537,24 +539,36 @@ function CourseTreeItem({
                       {labExpanded &&
                         nestedLab?.id === lab.id &&
                         labModules.map((m) => (
-                          <button
+                          <div
                             key={m.id}
-                            onClick={() => onSelectModule(course.id, lab.id, m.id)}
-                            className="flex w-full items-center gap-1.5 rounded-md px-1.5 py-1 text-xs transition hover:bg-muted"
+                            className="group flex items-center gap-1 rounded-md px-1.5 py-1 text-xs transition hover:bg-muted"
                           >
-                            <Presentation className="h-3 w-3 shrink-0 text-muted-foreground" />
-                            <span className="truncate">{m.title}</span>
-                            {m.hidden && (
-                              <span className="shrink-0 rounded bg-amber-500/15 px-1 py-0.5 text-[9px] font-semibold uppercase text-amber-700 dark:text-amber-400">
-                                Hidden
-                              </span>
-                            )}
-                            {m.locked && (
-                              <span className="shrink-0 rounded bg-amber-500/15 px-1 py-0.5 text-[9px] font-semibold uppercase text-amber-700 dark:text-amber-400">
-                                Locked
-                              </span>
-                            )}
-                          </button>
+                            <button
+                              onClick={() => onSelectModule(course.id, lab.id, m.id)}
+                              className="flex min-w-0 flex-1 items-center gap-1.5 text-left"
+                            >
+                              <Presentation className="h-3 w-3 shrink-0 text-muted-foreground" />
+                              <span className="max-w-[60%] truncate">{m.title}</span>
+                              {m.hidden && (
+                                <span className="shrink-0 rounded bg-amber-500/15 px-1 py-0.5 text-[9px] font-semibold uppercase text-amber-700 dark:text-amber-400">
+                                  Hidden
+                                </span>
+                              )}
+                              {m.locked && (
+                                <span className="shrink-0 rounded bg-amber-500/15 px-1 py-0.5 text-[9px] font-semibold uppercase text-amber-700 dark:text-amber-400">
+                                  Locked
+                                </span>
+                              )}
+                            </button>
+                            {/* Same hover-revealed action set as lab rows:
+                                show/hide, lock/unlock, edit, delete. */}
+                            <div className="pointer-events-none flex shrink-0 items-center gap-0.5 opacity-0 transition group-hover:pointer-events-auto group-hover:opacity-100 focus-within:pointer-events-auto focus-within:opacity-100">
+                              <EyeToggle kind="module" id={m.id} hidden={m.hidden} className="h-6 w-6" />
+                              <LockToggle kind="module" id={m.id} locked={m.locked} className="h-6 w-6" />
+                              <EditModuleDialog module={m} iconOnly compact />
+                              <DeleteModuleButton module={m} compact />
+                            </div>
+                          </div>
                         ))}
                     </div>
                   </CollapsibleContent>
@@ -695,9 +709,8 @@ function OverviewPanel({
         <StatCard icon={Presentation} label="Modules" value={totalModules} color="text-amber-600" tint="oklch(0.78 0.16 70 / 0.45)" />
       </div>
 
-      {/* Collapsible admin sections — All Courses open by default, then Course Groups, then Import/Export */}
-      <Accordion type="single" collapsible defaultValue="courses" className="space-y-3">
-        {/* 1. All courses — open by default */}
+      {/* Collapsible admin sections — every accordion starts collapsed */}
+      <Accordion type="single" collapsible className="space-y-3">
         <AccordionItem value="courses" className="border bg-card px-5 last:border-b">
           <AccordionTrigger className="hover:no-underline py-4">
             <div className="flex items-center gap-2">
@@ -777,7 +790,20 @@ function OverviewPanel({
           </AccordionContent>
         </AccordionItem>
 
-        {/* 3. Import / Export content */}
+        {/* 3. Endpoint Access — presigned-style share links */}
+        <AccordionItem value="endpoint-access" className="border bg-card px-5 last:border-b">
+          <AccordionTrigger className="hover:no-underline py-4">
+            <div className="flex items-center gap-2">
+              <Link2 className="h-4 w-4 text-primary" />
+              <span className="text-sm font-semibold">Endpoint Access</span>
+            </div>
+          </AccordionTrigger>
+          <AccordionContent>
+            <EndpointAccessSection />
+          </AccordionContent>
+        </AccordionItem>
+
+        {/* 4. Import / Export content */}
         <AccordionItem value="import-export" className="border bg-card px-5 last:border-b">
           <AccordionTrigger className="hover:no-underline py-4">
             <div className="flex items-center gap-2">
@@ -790,7 +816,7 @@ function OverviewPanel({
           </AccordionContent>
         </AccordionItem>
 
-        {/* 4. User management — below Import / Export */}
+        {/* 5. User management — below Import / Export */}
         <AccordionItem value="users" className="border bg-card px-5 last:border-b">
           <AccordionTrigger className="hover:no-underline py-4">
             <div className="flex items-center gap-2">
@@ -1650,7 +1676,7 @@ function SortableModuleRow({
   );
 }
 
-function DeleteModuleButton({ module }: { module: Module }) {
+function DeleteModuleButton({ module, compact }: { module: Module; compact?: boolean }) {
   const qc = useQueryClient();
   const [open, setOpen] = useState(false);
   const del = useMutation({
@@ -1669,11 +1695,11 @@ function DeleteModuleButton({ module }: { module: Module }) {
       <Button
         variant="ghost"
         size="icon"
-        className="h-8 w-8 text-muted-foreground hover:text-destructive"
+        className={cn(compact ? "h-6 w-6" : "h-8 w-8", "text-muted-foreground hover:text-destructive")}
         onClick={() => setOpen(true)}
         title="Delete module"
       >
-        <Trash2 className="h-4 w-4" />
+        <Trash2 className={compact ? "h-3.5 w-3.5" : "h-4 w-4"} />
       </Button>
       <AlertDialog open={open} onOpenChange={setOpen}>
         <AlertDialogContent>
@@ -1899,6 +1925,79 @@ function EditCourseDialog({ course, compact, asItem }: { course: Course; compact
             Cancel
           </Button>
           <Button disabled={mut.isPending} onClick={() => mut.mutate()} className="hover:bg-blue-800 cursor-pointer">
+            {mut.isPending ? "Saving..." : "Save"}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+// ===================== Edit Module (rename from sidebar) =====================
+function EditModuleDialog({ module, compact, iconOnly }: { module: Module; compact?: boolean; iconOnly?: boolean }) {
+  const qc = useQueryClient();
+  const [open, setOpen] = useState(false);
+  const [title, setTitle] = useState(module.title);
+  useEffectReset(() => {
+    setTitle(module.title);
+  }, [module, open]);
+  const mut = useMutation({
+    mutationFn: () =>
+      fetch("/api/modules/" + module.id, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ title }),
+      }),
+    onSuccess: () => {
+      // Refresh the module editor cache, the lab's module table and the
+      // sidebar tree so the renamed title shows everywhere at once.
+      qc.invalidateQueries({ queryKey: ["admin-module", module.id] });
+      qc.invalidateQueries({ queryKey: ["module", module.id] });
+      qc.invalidateQueries({ queryKey: ["lab"] });
+      qc.invalidateQueries({ queryKey: ["admin-lab-nested"] });
+      qc.invalidateQueries({ queryKey: ["admin-course-nested"] });
+      qc.invalidateQueries({ queryKey: ["admin-courses"] });
+      toast({ title: "Module updated" });
+      setOpen(false);
+    },
+  });
+  const trigger = iconOnly ? (
+    <Button
+      variant="ghost"
+      size="icon"
+      className={compact ? "h-6 w-6" : "h-8 w-8"}
+      onClick={() => setOpen(true)}
+      title="Edit module"
+    >
+      <Pencil className={compact ? "h-3.5 w-3.5" : "h-4 w-4"} />
+    </Button>
+  ) : (
+    <Button variant="outline" size="sm" className="gap-1.5" onClick={() => setOpen(true)}>
+      <Pencil className="h-3.5 w-3.5" /> Edit
+    </Button>
+  );
+  return (
+    <Dialog open={open} onOpenChange={setOpen}>
+      {trigger}
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Edit module</DialogTitle>
+        </DialogHeader>
+        <div className="space-y-4 py-2">
+          <div>
+            <Label>Title</Label>
+            <Input value={title} onChange={(e) => setTitle(e.target.value)} />
+          </div>
+        </div>
+        <DialogFooter>
+          <Button variant="outline" onClick={() => setOpen(false)} className="cursor-pointer">
+            Cancel
+          </Button>
+          <Button
+            disabled={mut.isPending || !title.trim()}
+            onClick={() => mut.mutate()}
+            className="hover:bg-blue-800 cursor-pointer"
+          >
             {mut.isPending ? "Saving..." : "Save"}
           </Button>
         </DialogFooter>

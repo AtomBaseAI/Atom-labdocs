@@ -11,7 +11,9 @@ type Kind = "course" | "lab" | "module";
 const QUERY_KEYS: Record<Kind, string[]> = {
   course: ["admin-courses", "admin-course-nested", "courses", "course"],
   lab: ["admin-course-nested", "admin-lab-nested", "course", "lab"],
-  module: ["admin-lab-nested", "lab", "module"],
+  // Include the sidebar-tree keys so Hidden/Locked badges refresh in the
+  // left navigation (the tree is fed by "admin-course-nested").
+  module: ["admin-lab-nested", "lab", "module", "admin-course-nested", "admin-courses"],
 };
 
 function useToggleMutation(kind: Kind, id: string, field: "hidden" | "locked", currentValue: boolean) {

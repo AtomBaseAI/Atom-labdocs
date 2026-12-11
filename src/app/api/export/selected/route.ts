@@ -173,6 +173,8 @@ export async function POST(req: NextRequest) {
                       locked: m.locked,
                       flowHidden: m.flowHidden,
                       outputHidden: m.outputHidden,
+                      explanationHidden: m.explanationHidden,
+                      downloadButtons: m.downloadButtons,
                       steps: m.steps.map((s) => serializeStep(s)),
                     })
                   ),

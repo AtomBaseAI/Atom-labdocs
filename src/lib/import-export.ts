@@ -71,6 +71,8 @@ export type ModuleExport = {
   locked: boolean;
   flowHidden: boolean;
   outputHidden: boolean;
+  explanationHidden: boolean;
+  downloadButtons: string | null;
   steps: StepExport[];
 };
 
@@ -190,6 +192,8 @@ export function serializeModule(
     locked: boolean;
     flowHidden: boolean;
     outputHidden: boolean;
+    explanationHidden: boolean;
+    downloadButtons: string | null;
     steps: ReturnType<typeof serializeStep>[];
   }
 ): ModuleExport {
@@ -209,6 +213,8 @@ export function serializeModule(
     locked: m.locked,
     flowHidden: m.flowHidden,
     outputHidden: m.outputHidden,
+    explanationHidden: m.explanationHidden,
+    downloadButtons: m.downloadButtons,
     steps: m.steps,
   };
 }
@@ -324,6 +330,8 @@ export function parseModuleExport(v: unknown, idx: number): ModuleExport | null 
     locked: isBool(o.locked) ? o.locked : false,
     flowHidden: isBool(o.flowHidden) ? o.flowHidden : false,
     outputHidden: isBool(o.outputHidden) ? o.outputHidden : false,
+    explanationHidden: isBool(o.explanationHidden) ? o.explanationHidden : false,
+    downloadButtons: isStrOrNull(o.downloadButtons) ? o.downloadButtons : null,
     steps,
   };
 }

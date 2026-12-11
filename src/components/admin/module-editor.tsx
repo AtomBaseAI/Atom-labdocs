@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState, useCallback } from "react";
+import { useState, useCallback } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -45,7 +45,8 @@ import {
   arrayMove,
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import type { CodeSnippet, FlowNode, Module, Step, StepBlock } from "@/lib/types";
+import type { CodeSnippet, DownloadButton, FlowNode, Module, Step, StepBlock } from "@/lib/types";
+import { DOWNLOAD_BUTTON_BG, parseDownloadButtons } from "@/lib/types";
 import { nanoid } from "@/lib/nanoid";
 import {
   ScrollText,
@@ -60,6 +61,8 @@ import {
   Pencil,
   ImagePlus,
   X,
+  CloudDownload,
+  Trash2,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -77,8 +80,9 @@ export function ModuleEditor({ moduleId }: Props) {
   const qc = useQueryClient();
   const query = useQuery({
     queryKey: ["admin-module", moduleId],
+    // admin=1 so hidden courses/labs stay editable in the admin panel
     queryFn: () =>
-      fetchJson<Module & { steps: Step[] }>("/api/modules/" + moduleId),
+      fetchJson<Module & { steps: Step[] }>("/api/modules/" + moduleId + "?admin=1"),
   });
 
   const [title, setTitle] = useState("");
@@ -94,6 +98,9 @@ export function ModuleEditor({ moduleId }: Props) {
   // Per-section visibility for the public view
   const [flowHidden, setFlowHidden] = useState(false);
   const [outputHidden, setOutputHidden] = useState(false);
+  const [explanationHidden, setExplanationHidden] = useState(false);
+  // Download buttons rendered on the procedure slides in the public viewer
+  const [downloadButtons, setDownloadButtons] = useState<DownloadButton[]>([]);
   const [showOutputPreview, setShowOutputPreview] = useState(false);
   const [steps, setSteps] = useState<Step[]>([]);
   const [saving, setSaving] = useState(false);
@@ -121,6 +128,8 @@ export function ModuleEditor({ moduleId }: Props) {
     setOutputImageCaption(query.data.outputImageCaption ?? "");
     setFlowHidden(query.data.flowHidden ?? false);
     setOutputHidden(query.data.outputHidden ?? false);
+    setExplanationHidden(query.data.explanationHidden ?? false);
+    setDownloadButtons(parseDownloadButtons(query.data.downloadButtons));
     // Parse snippets + blocks JSON strings from server data into arrays on each step
     setSteps(query.data.steps.map((s) => {
       const parsedSnippets: CodeSnippet[] | null = s.snippets
@@ -133,9 +142,11 @@ export function ModuleEditor({ moduleId }: Props) {
     }));
   }
 
-  // Manual save — replaces the old debounced auto-save. The editor only
-  // writes to the server when the admin clicks the sticky "Save module"
-  // button at the bottom, with a spinner while saving and a toast result.
+  // Manual save — the single write path of this editor. The editor never
+  // autosaves: it only writes to the server when the admin clicks the sticky
+  // "Save module" button at the bottom, which persists the module fields AND
+  // every procedure step edited inline, with a spinner while saving and a
+  // toast result.
   const saveModule = async () => {
     setSaving(true);
     try {
@@ -155,9 +166,33 @@ export function ModuleEditor({ moduleId }: Props) {
           outputImageCaption: outputImageCaption || null,
           flowHidden,
           outputHidden,
+          explanationHidden,
+          downloadButtons: JSON.stringify(downloadButtons),
         }),
       });
       if (!res.ok) throw new Error("Save failed");
+      // Persist every step too (title, blocks, snippets, images, order).
+      // Steps are only edited inline here, so nothing is lost.
+      await Promise.all(
+        steps.map((step) =>
+          fetch("/api/steps/" + step.id, {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              title: step.title,
+              description: step.description,
+              code: step.code,
+              codeLang: step.codeLang,
+              snippets: step.snippets ? JSON.stringify(step.snippets) : null,
+              blocks: step.blocks ? JSON.stringify(step.blocks) : null,
+              image: step.image,
+              imageFileId: step.imageFileId,
+              imageCaption: step.imageCaption,
+              order: step.order,
+            }),
+          })
+        )
+      );
       qc.invalidateQueries({ queryKey: ["admin-module", moduleId] });
       qc.invalidateQueries({ queryKey: ["module", moduleId] });
       qc.invalidateQueries({ queryKey: ["lab"] });
@@ -189,14 +224,17 @@ export function ModuleEditor({ moduleId }: Props) {
         ...s,
         order: i,
       }));
-      // persist new orders
-      reordered.forEach((s) =>
-        fetch("/api/steps/" + s.id, {
-          method: "PUT",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ order: s.order }),
-        })
-      );
+      // Auto-renumber: persist the new order for every step that moved so
+      // the numbering above/below stays contiguous on the server too.
+      reordered.forEach((s, i) => {
+        if (items[i]?.order !== s.order) {
+          fetch("/api/steps/" + s.id, {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ order: s.order }),
+          });
+        }
+      });
       return reordered;
     });
   };
@@ -205,42 +243,30 @@ export function ModuleEditor({ moduleId }: Props) {
     setSteps((prev) => prev.map((s) => (s.id === id ? { ...s, ...patch } : s)));
   };
 
-  // Debounced per-step save
-  const stepTimers = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
-  const persistStep = (step: Step) => {
-    if (stepTimers.current[step.id]) clearTimeout(stepTimers.current[step.id]);
-    stepTimers.current[step.id] = setTimeout(() => {
-      fetch("/api/steps/" + step.id, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          title: step.title,
-          description: step.description,
-          code: step.code,
-          codeLang: step.codeLang,
-          snippets: step.snippets ? JSON.stringify(step.snippets) : null,
-          blocks: step.blocks ? JSON.stringify(step.blocks) : null,
-          image: step.image,
-          imageFileId: step.imageFileId,
-          imageCaption: step.imageCaption,
-          order: step.order,
-        }),
-      });
-    }, 700);
-  };
-
+  // Step edits stay local until the admin clicks "Save module" — no
+  // autosave anywhere in this editor.
   const handleStepChange = (id: string, patch: Partial<Step>) => {
-    setSteps((prev) => {
-      const next = prev.map((s) => (s.id === id ? { ...s, ...patch } : s));
-      const changed = next.find((s) => s.id === id);
-      if (changed) persistStep(changed);
-      return next;
-    });
+    setSteps((prev) => prev.map((s) => (s.id === id ? { ...s, ...patch } : s)));
   };
 
   const deleteStep = async (id: string) => {
-    setSteps((prev) => prev.filter((s) => s.id !== id));
+    const remaining = steps
+      .filter((s) => s.id !== id)
+      .map((s, i) => ({ ...s, order: i }));
+    setSteps(remaining);
     await fetch("/api/steps/" + id, { method: "DELETE" });
+    // Auto-renumber: every step below the deleted one shifts up, and the new
+    // order numbers are persisted so nothing keeps a stale number.
+    const moved = remaining.filter((s, i) => steps.find((o) => o.id === s.id)?.order !== i);
+    await Promise.all(
+      moved.map((s) =>
+        fetch("/api/steps/" + s.id, {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ order: s.order }),
+        })
+      )
+    );
     qc.invalidateQueries({ queryKey: ["admin-module", moduleId] });
   };
 
@@ -342,12 +368,30 @@ export function ModuleEditor({ moduleId }: Props) {
             title="Title & Explanation"
             description="Introduce this module. What will learners do and why does it matter?"
           >
-            <RichTextEditor
-              value={explanation}
-              onChange={setExplanation}
-              placeholder="Write the introduction and explanation..."
-              minHeight={220}
-            />
+            <div className="space-y-4">
+              {/* Visibility toggle sits at the top, matching the Output slide pattern */}
+              <div className="flex items-center justify-between gap-3 rounded-lg border bg-muted/20 px-3 py-2.5">
+                <div>
+                  <Label className="flex items-center gap-1.5 text-xs font-medium">
+                    <Eye className="h-3.5 w-3.5" /> Explanation slide visible to users
+                  </Label>
+                  <p className="mt-0.5 text-[11px] text-muted-foreground">
+                    Turn off to hide the explanation slide from the public view. Admins still see it here.
+                  </p>
+                </div>
+                <Switch
+                  checked={!explanationHidden}
+                  onCheckedChange={(v) => setExplanationHidden(!v)}
+                  aria-label="Toggle explanation slide visibility for users"
+                />
+              </div>
+              <RichTextEditor
+                value={explanation}
+                onChange={setExplanation}
+                placeholder="Write the introduction and explanation..."
+                minHeight={220}
+              />
+            </div>
           </SectionShell>
         </TabsContent>
 
@@ -357,6 +401,22 @@ export function ModuleEditor({ moduleId }: Props) {
             description="Describe the approach and define the flow of the procedure."
           >
             <div className="space-y-4">
+              {/* Flow visibility toggle at the top, matching the Output slide pattern */}
+              <div className="flex items-center justify-between gap-3 rounded-lg border bg-muted/20 px-3 py-2.5">
+                <div>
+                  <Label className="flex items-center gap-1.5 text-xs font-medium">
+                    <Eye className="h-3.5 w-3.5" /> Flow visible to users
+                  </Label>
+                  <p className="mt-0.5 text-[11px] text-muted-foreground">
+                    Turn off to hide the flow diagram / flow slide from the public view. Admins still see it here.
+                  </p>
+                </div>
+                <Switch
+                  checked={!flowHidden}
+                  onCheckedChange={(v) => setFlowHidden(!v)}
+                  aria-label="Toggle flow visibility for users"
+                />
+              </div>
               <div>
                 <Label className="mb-1.5 block text-xs font-medium text-muted-foreground">
                   Overview text
@@ -374,21 +434,6 @@ export function ModuleEditor({ moduleId }: Props) {
                 </Label>
                 <FlowEditor value={flow} onChange={setFlow} />
               </div>
-              <div className="flex items-center justify-between gap-3 rounded-lg border bg-muted/20 px-3 py-2.5">
-                <div>
-                  <Label className="flex items-center gap-1.5 text-xs font-medium">
-                    <Eye className="h-3.5 w-3.5" /> Flow visible to users
-                  </Label>
-                  <p className="mt-0.5 text-[11px] text-muted-foreground">
-                    Turn off to hide the flow diagram / flow slide from the public view. Admins still see it here.
-                  </p>
-                </div>
-                <Switch
-                  checked={!flowHidden}
-                  onCheckedChange={(v) => setFlowHidden(!v)}
-                  aria-label="Toggle flow visibility for users"
-                />
-              </div>
             </div>
           </SectionShell>
         </TabsContent>
@@ -399,6 +444,11 @@ export function ModuleEditor({ moduleId }: Props) {
             description="Add the step-by-step procedure. Drag to reorder. Each step becomes a slide."
           >
             <div className="space-y-3">
+              {/* Download buttons shown on the procedure slides in the public viewer */}
+              <DownloadButtonsEditor
+                buttons={downloadButtons}
+                onChange={setDownloadButtons}
+              />
               <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
                 <SortableContext
                   items={steps.map((s) => s.id)}
@@ -610,6 +660,101 @@ function SectionShell({
         <p className="text-sm text-muted-foreground">{description}</p>
       </div>
       {children}
+    </div>
+  );
+}
+
+// ─── Download buttons manager (procedure slides) ───
+// Admins can attach any number of named download links to a module. Each one
+// renders in the public slide viewer at the top-right of the procedure
+// slides as a #7700ff button with white text and a cloud-download icon.
+function DownloadButtonsEditor({
+  buttons,
+  onChange,
+}: {
+  buttons: DownloadButton[];
+  onChange: (buttons: DownloadButton[]) => void;
+}) {
+  const update = (id: string, patch: Partial<DownloadButton>) =>
+    onChange(buttons.map((b) => (b.id === id ? { ...b, ...patch } : b)));
+  const remove = (id: string) => onChange(buttons.filter((b) => b.id !== id));
+  const add = () =>
+    onChange([...buttons, { id: nanoid(), name: "", url: "" }]);
+
+  return (
+    <div className="rounded-lg border bg-muted/20 p-3">
+      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <Label className="flex items-center gap-1.5 text-xs font-medium">
+            <CloudDownload className="h-3.5 w-3.5" /> Download buttons
+          </Label>
+          <p className="mt-0.5 text-[11px] text-muted-foreground">
+            Shown at the top-right of every procedure slide in the public viewer.
+          </p>
+        </div>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          className="h-8 gap-1 text-xs"
+          onClick={add}
+        >
+          <Plus className="h-3.5 w-3.5" /> Add download button
+        </Button>
+      </div>
+
+      {buttons.length === 0 ? (
+        <p className="text-[11px] text-muted-foreground">
+          No download buttons yet. Each button needs a name and a file URL.
+        </p>
+      ) : (
+        <div className="space-y-2">
+          {buttons.map((b) => (
+            <div
+              key={b.id}
+              className="flex flex-wrap items-center gap-2 rounded-md border bg-background p-2"
+            >
+              <Input
+                value={b.name}
+                onChange={(e) => update(b.id, { name: e.target.value })}
+                placeholder="Button name"
+                className="h-8 w-40 text-xs"
+              />
+              <Input
+                value={b.url}
+                onChange={(e) => update(b.id, { url: e.target.value })}
+                placeholder="https://... file link"
+                className="h-8 min-w-[160px] flex-1 text-xs"
+              />
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                className="h-8 w-8 shrink-0 text-destructive"
+                onClick={() => remove(b.id)}
+                title="Remove button"
+              >
+                <Trash2 className="h-4 w-4" />
+              </Button>
+            </div>
+          ))}
+          {/* Live preview of how the buttons will look in the viewer */}
+          <div className="flex flex-wrap items-center gap-2 pt-1">
+            <span className="text-[11px] text-muted-foreground">Preview:</span>
+            {buttons
+              .filter((b) => b.name.trim())
+              .map((b) => (
+                <span
+                  key={b.id}
+                  className="inline-flex cursor-default items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium text-white shadow"
+                  style={{ background: DOWNLOAD_BUTTON_BG }}
+                >
+                  <CloudDownload className="h-3.5 w-3.5" /> {b.name}
+                </span>
+              ))}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

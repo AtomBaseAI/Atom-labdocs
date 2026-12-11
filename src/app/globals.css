@@ -317,3 +317,12 @@
   opacity: 1;
   animation-play-state: running;
 }
+
+/* Radix ScrollArea wraps its content in a display:table div (min-width:100%),
+   which sizes from content — a long nowrap title in the admin Content Tree
+   inflates every row to max-content width and pushes the hover action icons
+   outside the visible sidebar. The tree is vertical-only, so force the
+   wrapper back to a normal block so rows clip/truncate at viewport width. */
+[data-tree-scroll] [data-slot="scroll-area-viewport"] > div {
+  display: block !important; /* beat Radix's inline display:table */
+}

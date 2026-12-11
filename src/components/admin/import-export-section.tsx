@@ -1626,6 +1626,8 @@ function parseExportFileClient(raw: unknown): ExportFile {
       locked: isBool(m.locked) ? m.locked : false,
       flowHidden: isBool(m.flowHidden) ? m.flowHidden : false,
       outputHidden: isBool(m.outputHidden) ? m.outputHidden : false,
+      explanationHidden: isBool(m.explanationHidden) ? m.explanationHidden : false,
+      downloadButtons: isStrOrNull(m.downloadButtons) ? m.downloadButtons : null,
       steps,
     };
   }

@@ -44,7 +44,7 @@ Work Log:
 Agent Browser Verification:
 - Homepage loads: "LabDoc — Interactive Lab Procedure Documentation" with Public/Admin toggle, "Explore Lab Courses" heading, course cards
 - API endpoints all return 200: /api/courses, /api/course-groups, /api/labs/[id], /api/modules/[id], /api/auth/session
-- Admin login flow works: clicking Admin opens login dialog, credentials authenticate successfully, dashboard appears with Quick Actions, Import/Export, Course Groups, All Courses
+- Admin login flow works: clicking Admin opens login dialog, credentials admin@labdoc.com/admin123 authenticate successfully, dashboard appears with Quick Actions, Import/Export, Course Groups, All Courses
 - Mobile responsive verified at 390x844 viewport — search box and course cards display correctly
 - No console errors; only informational messages (React DevTools, HMR, Vercel Analytics)
 

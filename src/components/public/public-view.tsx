@@ -581,10 +581,14 @@ function ModuleCard({
   onClick: () => void;
 }) {
   const stepCount = module._count?.steps ?? 0;
-  // title slide + overview slide (skipped when the flow is hidden and there
-  // is no overview text) + step slides + output slide (unless hidden)
+  // explanation slide (skipped when hidden) + overview slide (skipped when
+  // the flow is hidden and there is no overview text) + step slides + output
+  // slide (unless hidden)
   const slideCount =
-    stepCount + 1 + (hasOverviewSlide(module) ? 1 : 0) + (module.outputHidden ? 0 : 1);
+    stepCount +
+    (module.explanationHidden ? 0 : 1) +
+    (hasOverviewSlide(module) ? 1 : 0) +
+    (module.outputHidden ? 0 : 1);
   return (
     <Card
       className={cn(CARD_OUTER, "p-0", module.locked && "cursor-not-allowed")}

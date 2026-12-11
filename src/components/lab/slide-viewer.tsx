@@ -6,8 +6,8 @@ import { Button } from "@/components/ui/button";
 import { RichTextRenderer } from "@/components/lab/rich-text-renderer";
 import { CodeBlock } from "@/components/lab/code-block";
 import { FlowDiagram } from "@/components/lab/flow-diagram";
-import type { CodeSnippet, FlowNode, Module, Step, StepBlock } from "@/lib/types";
-import { hasOverviewSlide } from "@/lib/types";
+import type { CodeSnippet, DownloadButton, FlowNode, Module, Step, StepBlock } from "@/lib/types";
+import { DOWNLOAD_BUTTON_BG, hasOverviewSlide, parseDownloadButtons } from "@/lib/types";
 import {
   ChevronLeft,
   ChevronRight,
@@ -20,6 +20,7 @@ import {
   Workflow,
   Terminal,
   Image as ImageIcon,
+  CloudDownload,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -47,15 +48,22 @@ function parseFlow(flow: string | null): FlowNode[] | null {
 }
 
 export function SlideViewer({ module, courseTitle, labTitle, accent = "#0d9488" }: Props) {
+  const downloadButtons = useMemo<DownloadButton[]>(
+    () => parseDownloadButtons(module.downloadButtons),
+    [module.downloadButtons]
+  );
+
   const slides = useMemo<Slide[]>(() => {
-    // Admins can hide the flow diagram and/or the whole output slide from the
-    // public view (per-module flags). When the flow is hidden and the module
-    // has no overview text, the entire "Overview & Flow" slide is skipped.
+    // Admins can hide the explanation, the flow diagram and/or the whole
+    // output slide from the public view (per-module flags). When the flow is
+    // hidden and the module has no overview text, the entire "Overview &
+    // Flow" slide is skipped.
     const flow = module.flowHidden ? null : parseFlow(module.flow);
     const steps = module.steps ?? [];
-    const list: Slide[] = [
-      { kind: "title", title: module.title, explanation: module.explanation },
-    ];
+    const list: Slide[] = [];
+    if (!module.explanationHidden) {
+      list.push({ kind: "title", title: module.title, explanation: module.explanation });
+    }
     if (hasOverviewSlide(module)) {
       list.push({ kind: "overview", overview: module.overview, flow });
     }
@@ -151,6 +159,28 @@ export function SlideViewer({ module, courseTitle, labTitle, accent = "#0d9488" 
           fullscreen ? "p-6 md:p-12" : "p-5 md:p-8"
         )}
       >
+        {/* Download buttons — top-right of the procedure slides, styled per
+            the admin's spec (#7700ff bg, white text, cloud-download icon) */}
+        {slide?.kind === "step" && downloadButtons.length > 0 && (
+          <div className="absolute right-3 top-3 z-20 flex max-w-[220px] flex-col items-stretch gap-1.5 md:right-5 md:top-5">
+            {downloadButtons
+              .filter((b) => b.name.trim() && b.url.trim())
+              .map((b) => (
+                <a
+                  key={b.id}
+                  href={b.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  title={b.url}
+                  className="inline-flex items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium text-white shadow-md transition hover:opacity-90"
+                  style={{ background: DOWNLOAD_BUTTON_BG }}
+                >
+                  <CloudDownload className="h-3.5 w-3.5 shrink-0" />
+                  <span className="truncate">{b.name}</span>
+                </a>
+              ))}
+          </div>
+        )}
         <AnimatePresence mode="wait">
           <motion.div
             key={index}

@@ -102,6 +102,10 @@ model Module {
   // public view while admins still see everything in the editor.
   flowHidden   Boolean  @default(false) @map("flow_hidden")
   outputHidden Boolean  @default(false) @map("output_hidden")
+  explanationHidden Boolean @default(false) @map("explanation_hidden")
+  // Download buttons shown on the procedure slides in the public slide
+  // viewer — JSON array of {id, name, url}.
+  downloadButtons String? @map("download_buttons")
   steps       Step[]
   createdAt   DateTime @default(now()) @map("created_at")
   updatedAt   DateTime @updatedAt @map("updated_at")
@@ -129,4 +133,25 @@ model Step {
 
   @@index([moduleId, order])
   @@map("steps")
+}
+
+// "Endpoint Access" — presigned-style share links. Each endpoint is an
+// unguessable URL (/access/<token>) with a name and an expiry. Its
+// `overrides` JSON maps course/lab ids to "open" | "lock", letting admins
+// grant (or withhold) access independently of the default public
+// hidden/locked flags. Purely additive: the public site keeps working the
+// same way as before.
+model EndpointAccess {
+  id        String   @id @default(cuid())
+  name      String
+  token     String   @unique
+  expiresAt DateTime @map("expires_at")
+  active    Boolean  @default(true)
+  // JSON map: { [courseId | labId]: "open" | "lock" } — anything not listed
+  // keeps its default public visibility.
+  overrides String   @default("{}") @map("overrides")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@map("endpoint_access")
 }

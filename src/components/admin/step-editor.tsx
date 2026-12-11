@@ -24,6 +24,7 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
+  AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 import {
   GripVertical,
@@ -260,6 +261,51 @@ export function StepEditor({ step, onChange, onDelete, dragging }: Props) {
   );
 }
 
+// ─── Confirm-before-delete trash button for content blocks ───
+// Removing a block destroys its content (and for image blocks the file on
+// ImageKit), so every block delete button asks first.
+function ConfirmRemoveButton({
+  blockLabel,
+  onConfirm,
+}: {
+  blockLabel: string;
+  onConfirm: () => void;
+}) {
+  return (
+    <AlertDialog>
+      <AlertDialogTrigger asChild>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          className="h-7 w-7 shrink-0 text-destructive"
+          title={`Remove ${blockLabel}`}
+        >
+          <Trash2 className="h-3.5 w-3.5" />
+        </Button>
+      </AlertDialogTrigger>
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>Remove {blockLabel}?</AlertDialogTitle>
+          <AlertDialogDescription>
+            This permanently removes the {blockLabel} from this step. The change
+            becomes live for users the next time you save the module.
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel className="cursor-pointer">Cancel</AlertDialogCancel>
+          <AlertDialogAction
+            onClick={onConfirm}
+            className="bg-destructive text-destructive-foreground hover:bg-destructive/90 text-white cursor-pointer"
+          >
+            Remove
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  );
+}
+
 // ─── The 3 "add" buttons rendered after every block ───
 function AddButtonsRow({
   onAdd,
@@ -345,16 +391,10 @@ function DescriptionBlock({
         <Label className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
           <FileText className="h-3.5 w-3.5" /> Description (rich text)
         </Label>
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          className="h-7 w-7 text-destructive"
-          onClick={onRemove}
-          title="Remove description"
-        >
-          <Trash2 className="h-3.5 w-3.5" />
-        </Button>
+        <ConfirmRemoveButton
+          blockLabel="description block"
+          onConfirm={onRemove}
+        />
       </div>
       <RichTextEditor
         value={block.html}
@@ -422,16 +462,7 @@ function SnippetBlock({
             {preview ? "Edit" : "Preview"}
           </Button>
         )}
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          className="h-7 w-7 text-destructive"
-          onClick={onRemove}
-          title="Remove snippet"
-        >
-          <Trash2 className="h-3.5 w-3.5" />
-        </Button>
+        <ConfirmRemoveButton blockLabel="snippet block" onConfirm={onRemove} />
       </div>
       {preview && block.code ? (
         <CodeBlock code={block.code} language={block.lang ?? "text"} />
@@ -460,6 +491,8 @@ function ImageBlock({
   onRemove: () => void;
 }) {
   const [uploading, setUploading] = useState(false);
+  // The X button permanently deletes the image from ImageKit, so it asks first.
+  const [confirmRemoveImage, setConfirmRemoveImage] = useState(false);
 
   const handleImage = useCallback(
     async (file?: File) => {
@@ -520,16 +553,10 @@ function ImageBlock({
         <Label className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
           <ImageIcon className="h-3.5 w-3.5" /> Illustration image
         </Label>
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          className="h-7 w-7 text-destructive"
-          onClick={handleRemoveBlock}
-          title="Remove illustration"
-        >
-          <Trash2 className="h-3.5 w-3.5" />
-        </Button>
+        <ConfirmRemoveButton
+          blockLabel="illustration block"
+          onConfirm={handleRemoveBlock}
+        />
       </div>
       {uploading ? (
         <div className="flex flex-col items-center justify-center gap-2 rounded-lg border border-dashed py-6">
@@ -551,7 +578,7 @@ function ImageBlock({
               variant="secondary"
               size="icon"
               className="absolute right-2 top-2 h-7 w-7"
-              onClick={handleRemoveImage}
+              onClick={() => setConfirmRemoveImage(true)}
             >
               <X className="h-4 w-4" />
             </Button>
@@ -577,6 +604,28 @@ function ImageBlock({
           />
         </label>
       )}
+
+      {/* Confirm before deleting the image file from ImageKit */}
+      <AlertDialog open={confirmRemoveImage} onOpenChange={setConfirmRemoveImage}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Remove this image?</AlertDialogTitle>
+            <AlertDialogDescription>
+              The image will be permanently deleted from ImageKit storage and
+              removed from this step.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel className="cursor-pointer">Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={handleRemoveImage}
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90 text-white cursor-pointer"
+            >
+              Remove
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

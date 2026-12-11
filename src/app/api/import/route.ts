@@ -154,6 +154,8 @@ export async function POST(req: NextRequest) {
             locked: mod.locked,
             flowHidden: mod.flowHidden,
             outputHidden: mod.outputHidden,
+            explanationHidden: mod.explanationHidden,
+            downloadButtons: mod.downloadButtons,
           },
         });
         created.modules += 1;
@@ -275,13 +277,17 @@ export async function POST(req: NextRequest) {
           outputImage: mod.outputImage,
           outputImageFileId: mod.outputImageFileId,
           outputImageCaption: mod.outputImageCaption,
-          order: (maxOrder._max.order ?? -1) + 1,
-          hidden: mod.hidden,
-          locked: mod.locked,
-        },
-      });
-      created.modules += 1;
-      for (const step of mod.steps) {
+            order: (maxOrder._max.order ?? -1) + 1,
+            hidden: mod.hidden,
+            locked: mod.locked,
+            flowHidden: mod.flowHidden,
+            outputHidden: mod.outputHidden,
+            explanationHidden: mod.explanationHidden,
+            downloadButtons: mod.downloadButtons,
+          },
+        });
+        created.modules += 1;
+        for (const step of mod.steps) {
         await db.step.create({
           data: {
             title: step.title,
@@ -344,6 +350,8 @@ export async function POST(req: NextRequest) {
             locked: mod.locked,
             flowHidden: mod.flowHidden,
             outputHidden: mod.outputHidden,
+            explanationHidden: mod.explanationHidden,
+            downloadButtons: mod.downloadButtons,
           },
         });
         created.modules += 1;
