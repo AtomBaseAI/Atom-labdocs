@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { requireAdmin } from "@/lib/auth";
+import { parseDownloadButtons } from "@/lib/types";
 
 // ─── Vercel-compatible PDF generation ───
 // Instead of spawning a child process (which Vercel serverless does NOT support),
@@ -35,8 +36,37 @@ export async function GET(
   const courseTitle = mod.lab.course.title;
   const labTitle = mod.lab.title;
 
+  // Download buttons attached to the module's procedure slides. A PDF has no
+  // live buttons, so each one is printed with its full URL (as a clickable
+  // link AND visible text) at the top of the Lab Procedure section.
+  const downloadButtons = parseDownloadButtons(mod.downloadButtons).filter(
+    (b) => b.name.trim() && b.url.trim()
+  );
+
+  // Lab resource link (download / watch / browse) configured on the parent
+  // lab — printed on the cover so the module's external resource stays
+  // reachable from the PDF.
+  const labLink =
+    mod.lab.linkType !== "none" && mod.lab.linkUrl
+      ? { type: mod.lab.linkType as string, url: mod.lab.linkUrl }
+      : null;
+
+  // Public (non-admin) exports respect the per-section visibility flags so
+  // hidden sections never leak into a shareable PDF; admins always get the
+  // full document.
+  const visibility = {
+    explanation: adminMode || !mod.explanationHidden,
+    overview: adminMode || !mod.flowHidden,
+    flow: adminMode || !mod.flowHidden,
+    output: adminMode || !mod.outputHidden,
+  };
+
   // Generate HTML document
-  const html = generateModuleHTML(mod, courseTitle, labTitle, accent);
+  const html = generateModuleHTML(mod, courseTitle, labTitle, accent, {
+    downloadButtons,
+    labLink,
+    visibility,
+  });
 
   const filename = `${mod.title.replace(/[^a-zA-Z0-9]/g, "_")}.html`;
 
@@ -85,8 +115,28 @@ function generateModuleHTML(
   },
   courseTitle: string,
   labTitle: string,
-  accent: string
+  accent: string,
+  extras: {
+    downloadButtons: { id: string; name: string; url: string }[];
+    labLink: { type: string; url: string } | null;
+    visibility: {
+      explanation: boolean;
+      overview: boolean;
+      flow: boolean;
+      output: boolean;
+    };
+  }
 ): string {
+  const { downloadButtons, labLink, visibility } = extras;
+
+  // Human label for the parent lab's resource link chip on the cover.
+  const resourceLabel =
+    labLink?.type === "download"
+      ? "Download resource"
+      : labLink?.type === "watch"
+        ? "Watch resource"
+        : "Browse resource";
+
   // Parse flow
   let flowNodes: { id: string; label: string; type: string }[] | null = null;
   if (mod.flow) {
@@ -242,6 +292,15 @@ body { padding-top: 3em; } /* room for the print bar */
 .flow-arrow { color: #9ca3af; font-size: 1.2em; }
 .output-section { margin: 2em 0; page-break-inside: avoid; }
 .explanation-section { margin: 1.5em 0; padding-left: 1.5em; border-left: 3px solid ${accent}66; }
+.resource-link { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.4em 0.6em; margin-top: 0.8em; font-size: 0.85em; color: #374151; }
+.resource-link .resource-label { font-weight: 700; color: ${accent}; }
+.resource-link a { color: ${accent}; word-break: break-all; }
+.downloads-panel { background: ${accent}0d; border: 1px solid ${accent}33; border-radius: 8px; padding: 1em 1.5em; margin: 1.2em 0; page-break-inside: avoid; }
+.downloads-title { font-size: 0.85em; font-weight: 700; color: ${accent}; text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 0.6em; }
+.download-item { margin: 0.7em 0; page-break-inside: avoid; }
+.download-name { font-weight: 700; font-size: 0.95em; margin-bottom: 0.15em; }
+.download-url a { font-family: 'JetBrains Mono', 'Cascadia Code', 'Fira Code', 'Consolas', monospace; font-size: 0.78em; color: ${accent}; word-break: break-all; }
+.downloads-hint { font-size: 0.75em; color: #6b7280; margin-top: 0.5em; font-style: italic; }
 </style>
 </head>
 <body>
@@ -262,14 +321,20 @@ body { padding-top: 3em; } /* room for the print bar */
     <span>${escapeHtml(labTitle)}</span>
   </div>
   <h1>${escapeHtml(mod.title)}</h1>
-  ${mod.explanation ? `<div class="explanation-section"><div class="rich-content">${mod.explanation}</div></div>` : ""}
+  ${visibility.explanation && mod.explanation ? `<div class="explanation-section"><div class="rich-content">${mod.explanation}</div></div>` : ""}
+  ${labLink ? `
+  <div class="resource-link">
+    <span class="resource-label">🔗 ${escapeHtml(resourceLabel)}</span>
+    <a href="${escapeHtml(labLink.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(labLink.url)}</a>
+  </div>
+  ` : ""}
 </div>
 
-${mod.overview ? `
+${visibility.overview && mod.overview ? `
 <div style="margin: 2em 0; page-break-inside: avoid;">
   <div class="section-tag">📋 Overview &amp; Flow</div>
   <div class="rich-content">${mod.overview}</div>
-  ${flowNodes && flowNodes.length > 0 ? `
+  ${visibility.flow && flowNodes && flowNodes.length > 0 ? `
   <div class="flow-section">
     <h4>Flow Diagram</h4>
     <div class="flow-diagram">
@@ -281,6 +346,18 @@ ${mod.overview ? `
 ` : ""}
 
 <div class="section-tag">📝 Lab Procedure</div>
+${downloadButtons.length > 0 ? `
+<div class="downloads-panel">
+  <div class="downloads-title">📥 Downloads</div>
+  ${downloadButtons.map((b) => `
+  <div class="download-item">
+    <div class="download-name">⬇ ${escapeHtml(b.name)}</div>
+    <div class="download-url"><a href="${escapeHtml(b.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(b.url)}</a></div>
+  </div>
+  `).join("")}
+  <p class="downloads-hint">These buttons appear on the procedure slides in the app — their full links are printed here so the files stay reachable from this PDF.</p>
+</div>
+` : ""}
 ${stepsWithContent.map((step, i) => {
   // Render step body from blocks when present; otherwise fall back to legacy fields.
   const bodyHtml = step.parsedBlocks && step.parsedBlocks.length > 0
@@ -342,7 +419,7 @@ ${stepsWithContent.map((step, i) => {
 `;
 }).join("")}
 
-${mod.output || mod.outputCode || mod.outputImage ? `
+${visibility.output && (mod.output || mod.outputCode || mod.outputImage) ? `
 <div class="output-section">
   <div class="section-tag">🖥 Expected Output</div>
   <h2 style="font-size: 1.3em; font-weight: 700; color: ${accent}; margin-bottom: 1em;">Output</h2>

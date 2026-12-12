@@ -19,4 +19,19 @@ export function parseOverrides(raw: string | null | undefined): EndpointOverride
   }
 }
 
-export { resolveEndpointAccess } from "@/lib/types";
+// Parse the endpoint's course scope (course_ids JSON column): an array of
+// course ids the link includes. Returns:
+//   null  → no scope stored (legacy endpoints): every course is included
+//   array → exactly those courses (possibly empty)
+export function parseCourseIds(raw: string | null | undefined): string[] | null {
+  if (raw === null || raw === undefined) return null;
+  try {
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return null;
+    return parsed.filter((id): id is string => typeof id === "string");
+  } catch {
+    return null;
+  }
+}
+
+export { resolveEndpointAccess, resolveScopedAccess } from "@/lib/types";

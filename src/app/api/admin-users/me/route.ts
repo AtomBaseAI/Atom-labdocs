@@ -1,11 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
-import { requireAdmin, currentAdmin } from "@/lib/auth";
+import { requireUser, currentAdmin } from "@/lib/auth";
 import { hashPassword, verifyPassword } from "@/lib/password";
 
-// GET /api/admin-users/me — the signed-in admin's own account data
+// GET /api/admin-users/me — the signed-in account's own data (admins and educators).
 export async function GET() {
-  if (!(await requireAdmin())) {
+  if (!(await requireUser())) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
   const me = await currentAdmin();
@@ -23,10 +23,11 @@ export async function GET() {
   return NextResponse.json(publicUser);
 }
 
-// PATCH /api/admin-users/me — any signed-in admin can change their own name,
-// and reset their own password (verified against the current password).
+// PATCH /api/admin-users/me — any signed-in account (admin or educator) can
+// change their own name and reset their own password (verified against the
+// current password).
 export async function PATCH(req: NextRequest) {
-  if (!(await requireAdmin())) {
+  if (!(await requireUser())) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
   const me = await currentAdmin();

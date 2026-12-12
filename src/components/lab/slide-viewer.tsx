@@ -54,10 +54,9 @@ export function SlideViewer({ module, courseTitle, labTitle, accent = "#0d9488" 
   );
 
   const slides = useMemo<Slide[]>(() => {
-    // Admins can hide the explanation, the flow diagram and/or the whole
-    // output slide from the public view (per-module flags). When the flow is
-    // hidden and the module has no overview text, the entire "Overview &
-    // Flow" slide is skipped.
+    // Admins can hide the explanation, the flow and/or the whole output slide
+    // from the public view (per-module flags). When the flow is hidden the
+    // ENTIRE "Overview & Flow" slide is skipped — nothing of it leaks.
     const flow = module.flowHidden ? null : parseFlow(module.flow);
     const steps = module.steps ?? [];
     const list: Slide[] = [];

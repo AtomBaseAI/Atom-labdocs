@@ -5,35 +5,34 @@
 // → slides through the endpoint's overrides: anything marked "open" in the
 // admin's Endpoint Access setup is visible and openable here even when it is
 // publicly hidden or locked. Nothing else differs from the normal public
-// browsing experience.
+// browsing experience — this page intentionally reuses the SAME card, slide
+// viewer, breadcrumbs, empty states and search/filter toolbar as the home
+// public view (via components/public/public-ui).
 
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { SlideViewer } from "@/components/lab/slide-viewer";
-import type { Course, CourseGroup, FlowNode, Lab, LabLinkType, Module, Step } from "@/lib/types";
+import {
+  Breadcrumbs,
+  CourseCard,
+  EmptyState,
+  LabCard,
+  ModuleCard,
+  SearchFilterToolbar,
+  type FilterGroup,
+} from "@/components/public/public-ui";
+import type { LabLinkType, Module, Step } from "@/lib/types";
 import { DEFAULT_ACCENT, hasOverviewSlide } from "@/lib/types";
 import {
-  ChevronRight,
   FlaskConical,
   Layers,
-  Presentation,
-  ListOrdered,
   BookText,
   BookOpen,
-  Play as PlayIcon,
-  FileArchive,
-  Globe as GlobeIcon,
-  Lock,
   Link2,
   Clock,
   Ban,
-  ExternalLink,
 } from "lucide-react";
-import { cn } from "@/lib/utils";
 
 // Tree returned by GET /api/access/[token] (trimmed shapes + resolved flags).
 type EndpointTreeCourse = {
@@ -67,7 +66,7 @@ type EndpointTreeModule = {
 type TreeResponse = {
   valid: boolean;
   reason?: "not_found" | "inactive" | "expired";
-  endpoint?: { name: string; expiresAt: string };
+  endpoint?: { name: string; expiresAt: string | null };
   courses?: EndpointTreeCourse[];
 };
 
@@ -98,9 +97,60 @@ export function EndpointView({ token }: { token: string }) {
   const [labId, setLabId] = useState<string | null>(null);
   const [moduleId, setModuleId] = useState<string | null>(null);
 
+  // Root course list search + group filters — same options as the home view.
+  const [search, setSearch] = useState("");
+  const [selectedGroupIds, setSelectedGroupIds] = useState<Set<string>>(
+    new Set(),
+  );
+
+  const toggleGroup = (id: string) =>
+    setSelectedGroupIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+
+  const clearFilters = () => {
+    setSearch("");
+    setSelectedGroupIds(new Set());
+  };
+
   const courses = treeQuery.data?.courses ?? [];
   const course = courses.find((c) => c.id === courseId) ?? null;
   const lab = course?.labs.find((l) => l.id === labId) ?? null;
+
+  // Filter groups built from the courses included in this share link. The
+  // endpoint tree's groups carry no id, so the group name is the stable key.
+  const filterGroups: FilterGroup[] = useMemo(() => {
+    const byName = new Map<string, FilterGroup>();
+    for (const c of courses) {
+      const name = c.group?.name;
+      if (!name) continue;
+      const existing = byName.get(name);
+      if (existing) existing.count += 1;
+      else
+        byName.set(name, {
+          id: name,
+          name,
+          icon: c.group?.icon ?? null,
+          color: c.group?.color ?? null,
+          count: 1,
+        });
+    }
+    return [...byName.values()];
+  }, [courses]);
+
+  const filteredCourses = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return courses.filter((c) => {
+      const matchesSearch = !q || c.title.toLowerCase().includes(q);
+      const matchesGroup =
+        selectedGroupIds.size === 0 ||
+        (!!c.group?.name && selectedGroupIds.has(c.group.name));
+      return matchesSearch && matchesGroup;
+    });
+  }, [courses, search, selectedGroupIds]);
 
   const moduleDetailQuery = useQuery({
     queryKey: ["endpoint-module", token, moduleId],
@@ -112,6 +162,15 @@ export function EndpointView({ token }: { token: string }) {
   // Accent color: the course group's color (same rule as the public view).
   const accentOf = (c: EndpointTreeCourse | null): string =>
     c?.group?.color ?? c?.color ?? DEFAULT_ACCENT;
+
+  // With fine-grained endpoint overrides a locked course or lab stays
+  // navigable when it contains at least one unlocked module further down
+  // (e.g. a single module forced open inside a locked course) — otherwise
+  // holders could never reach the very nodes the admin opened.
+  const labNavigable = (l: EndpointTreeLab): boolean =>
+    !l.locked || l.modules.some((m) => !m.locked);
+  const courseNavigable = (c: EndpointTreeCourse): boolean =>
+    !c.locked || c.labs.some(labNavigable);
 
   const groupCrumb = (
     group?: EndpointTreeCourse["group"],
@@ -144,7 +203,7 @@ export function EndpointView({ token }: { token: string }) {
     }[reason ?? "not_found"];
     const Icon = meta.icon;
     return (
-      <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed py-20 text-center">
+      <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed px-4 py-20 text-center md:px-6">
         <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-full bg-muted">
           <Icon className="h-7 w-7 text-muted-foreground" />
         </div>
@@ -158,7 +217,7 @@ export function EndpointView({ token }: { token: string }) {
   if (moduleId && moduleDetailQuery.data) {
     const detail = moduleDetailQuery.data;
     return (
-      <div className="space-y-4">
+      <div className="space-y-4 px-4 py-6 md:px-6 md:py-8">
         <Breadcrumbs
           items={[
             { label: "Courses", onClick: () => setModuleId(null) },
@@ -184,7 +243,7 @@ export function EndpointView({ token }: { token: string }) {
   // ── Module list within a lab ──
   if (labId && lab) {
     return (
-      <div className="space-y-6">
+      <div className="space-y-6 px-4 py-6 md:px-6 md:py-8">
         <Breadcrumbs
           items={[
             { label: "Courses", onClick: () => setLabId(null) },
@@ -206,48 +265,23 @@ export function EndpointView({ token }: { token: string }) {
           />
         ) : (
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-            {lab.modules.map((m, i) => {
-              const slides =
-                m.stepCount +
-                (m.explanationHidden ? 0 : 1) +
-                (hasOverviewSlide({ overview: m.overview, flowHidden: m.flowHidden }) ? 1 : 0) +
-                (m.outputHidden ? 0 : 1);
-              return (
-                <Card
-                  key={m.id}
-                  className={cn(
-                    "cursor-pointer border p-4 transition hover:border-primary/50 hover:shadow-md",
-                    m.locked && "cursor-not-allowed opacity-90"
-                  )}
-                  onClick={() => !m.locked && setModuleId(m.id)}
-                >
-                  <div className="mb-2 flex items-center justify-between">
-                    <Presentation className="h-5 w-5" style={{ color: accentOf(course) }} />
-                    <span className="text-xs text-muted-foreground">Module {i + 1}</span>
-                  </div>
-                  <h3 className="line-clamp-2 min-h-[2.5rem] text-sm font-semibold leading-tight">
-                    {m.title}
-                  </h3>
-                  <div className="mt-3 flex items-center justify-between">
-                    <span className="rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground">
-                      {slides} slides
-                    </span>
-                    {m.locked ? (
-                      <span className="flex items-center gap-1 text-xs font-medium text-muted-foreground">
-                        Locked <Lock className="h-3.5 w-3.5" />
-                      </span>
-                    ) : (
-                      <span
-                        className="flex items-center gap-1 text-xs font-medium"
-                        style={{ color: accentOf(course) }}
-                      >
-                        Present <ChevronRight className="h-3.5 w-3.5" />
-                      </span>
-                    )}
-                  </div>
-                </Card>
-              );
-            })}
+            {lab.modules.map((m, i) => (
+              <ModuleCard
+                key={m.id}
+                title={m.title}
+                index={i}
+                accent={accentOf(course)}
+                group={course?.group ?? null}
+                slideCount={
+                  m.stepCount +
+                  (m.explanationHidden ? 0 : 1) +
+                  (hasOverviewSlide(m) ? 1 : 0) +
+                  (m.outputHidden ? 0 : 1)
+                }
+                locked={m.locked}
+                onClick={() => setModuleId(m.id)}
+              />
+            ))}
           </div>
         )}
       </div>
@@ -257,7 +291,7 @@ export function EndpointView({ token }: { token: string }) {
   // ── Lab list within a course ──
   if (courseId && course) {
     return (
-      <div className="space-y-6">
+      <div className="space-y-6 px-4 py-6 md:px-6 md:py-8">
         <Breadcrumbs
           items={[
             { label: "Courses", onClick: () => setCourseId(null) },
@@ -270,7 +304,7 @@ export function EndpointView({ token }: { token: string }) {
             className="flex h-12 w-12 items-center justify-center rounded-xl text-2xl"
             style={{ background: accentOf(course) + "22" }}
           >
-            <BookText className="h-5 w-5" style={{ color: accentOf(course) }} />
+            <BookText className="h-5 w-5" />
           </div>
           <h1 className="text-2xl font-bold tracking-tight">{course.title}</h1>
         </div>
@@ -285,9 +319,13 @@ export function EndpointView({ token }: { token: string }) {
             {course.labs.map((l) => (
               <LabCard
                 key={l.id}
-                lab={l}
+                title={l.title}
                 accent={accentOf(course)}
                 group={course.group}
+                moduleCount={l.modules.length}
+                locked={!labNavigable(l)}
+                linkType={l.linkType}
+                linkUrl={l.linkUrl}
                 onClick={() => setLabId(l.id)}
               />
             ))}
@@ -297,9 +335,9 @@ export function EndpointView({ token }: { token: string }) {
     );
   }
 
-  // ── Root: endpoint banner + course grid ──
+  // ── Root: endpoint banner + search/filter + course grid (home layout) ──
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 px-4 py-6 md:px-6 md:py-8">
       {treeQuery.data?.endpoint && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-primary/30 bg-primary/5 px-4 py-3">
           <div className="flex items-center gap-3">
@@ -309,17 +347,19 @@ export function EndpointView({ token }: { token: string }) {
             <div>
               <p className="text-sm font-semibold">{treeQuery.data.endpoint.name}</p>
               <p className="text-xs text-muted-foreground">
-                Shared access link · valid until{" "}
-                {new Date(treeQuery.data.endpoint.expiresAt).toLocaleString(undefined, {
-                  dateStyle: "medium",
-                  timeStyle: "short",
-                })}
+                Shared access link ·{" "}
+                {treeQuery.data.endpoint.expiresAt
+                  ? `valid until ${new Date(treeQuery.data.endpoint.expiresAt).toLocaleString(undefined, {
+                      dateStyle: "medium",
+                      timeStyle: "short",
+                    })}`
+                  : "never expires"}
               </p>
             </div>
           </div>
-          <Badge variant="secondary" className="gap-1">
-            <BookOpen className="h-3 w-3" /> Shared library
-          </Badge>
+          <div className="inline-flex items-center gap-2 rounded-full border bg-muted/40 px-3 py-1 text-xs font-medium">
+            <BookOpen className="h-3.5 w-3.5" /> Shared library
+          </div>
         </div>
       )}
 
@@ -336,187 +376,44 @@ export function EndpointView({ token }: { token: string }) {
           description="This access link doesn't include any courses. Ask the administrator to customize its access."
         />
       ) : (
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-          {courses.map((c) => (
-            <CourseCard key={c.id} course={c} onClick={() => setCourseId(c.id)} />
-          ))}
-        </div>
-      )}
-    </div>
-  );
-}
+        <>
+          {/* Same search + group filter options as the home course list */}
+          <SearchFilterToolbar
+            search={search}
+            onSearchChange={setSearch}
+            groups={filterGroups}
+            selectedGroupIds={selectedGroupIds}
+            onToggleGroup={toggleGroup}
+            onClear={clearFilters}
+            resultCount={filteredCourses.length}
+            totalCount={courses.length}
+          />
 
-function Breadcrumbs({
-  items,
-}: {
-  items: { label: string; onClick?: () => void }[];
-}) {
-  return (
-    <nav className="flex flex-wrap items-center gap-1 text-sm text-muted-foreground">
-      {items.map((item, i) => (
-        <span key={i} className="flex items-center gap-1">
-          {i > 0 && <ChevronRight className="h-4 w-4" />}
-          {item.onClick ? (
-            <button
-              onClick={item.onClick}
-              className="max-w-[200px] truncate rounded px-1 py-0.5 transition hover:bg-muted hover:text-foreground"
-            >
-              {item.label}
-            </button>
+          {filteredCourses.length > 0 ? (
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+              {filteredCourses.map((c) => (
+                <CourseCard
+                  key={c.id}
+                  title={c.title}
+                  icon={c.icon}
+                  accent={accentOf(c)}
+                  group={c.group}
+                  labCount={c.labs.length}
+                  locked={!courseNavigable(c)}
+                  onClick={() => setCourseId(c.id)}
+                />
+              ))}
+            </div>
           ) : (
-            <span className="max-w-[220px] truncate font-medium text-foreground">
-              {item.label}
-            </span>
+            <EmptyState
+              icon={BookOpen}
+              title="No matching courses active"
+              description="Try a different search term or clear the group filters to see everything this link includes."
+              action={{ label: "Clear filters", onClick: clearFilters }}
+            />
           )}
-        </span>
-      ))}
-    </nav>
-  );
-}
-
-function CourseCard({
-  course,
-  onClick,
-}: {
-  course: EndpointTreeCourse;
-  onClick: () => void;
-}) {
-  const accent = course.group?.color ?? course.color ?? DEFAULT_ACCENT;
-  return (
-    <Card
-      className={cn(
-        "cursor-pointer border p-5 transition hover:border-primary/50 hover:shadow-md",
-        course.locked && "cursor-not-allowed"
+        </>
       )}
-      onClick={() => !course.locked && onClick()}
-    >
-      <div className="mb-3 flex items-center justify-between">
-        <div
-          className="flex h-11 w-11 items-center justify-center rounded-xl text-xl"
-          style={{ background: accent + "22" }}
-        >
-          {course.icon || <BookText className="h-5 w-5" style={{ color: accent }} />}
-        </div>
-        {course.group && (
-          <Badge
-            variant="secondary"
-            className="max-w-[130px] truncate text-[11px]"
-            style={{ color: accent }}
-          >
-            {course.group.name}
-          </Badge>
-        )}
-      </div>
-      <h3 className="text-base font-semibold leading-tight">{course.title}</h3>
-      <div className="mt-4 flex items-center justify-between">
-        <span className="text-xs font-medium text-muted-foreground">
-          {course.labs.length} labs
-        </span>
-        {course.locked ? (
-          <span className="flex items-center gap-1.5 text-sm font-medium text-muted-foreground">
-            Course locked <Lock className="h-4 w-4" />
-          </span>
-        ) : (
-          <span className="flex items-center gap-1.5 text-sm font-medium" style={{ color: accent }}>
-            Open course <ChevronRight className="h-4 w-4" />
-          </span>
-        )}
-      </div>
-    </Card>
-  );
-}
-
-function LabCard({
-  lab,
-  accent,
-  group,
-  onClick,
-}: {
-  lab: EndpointTreeLab;
-  accent: string;
-  group: EndpointTreeCourse["group"];
-  onClick: () => void;
-}) {
-  const hasLink = lab.linkType !== "none" && !!lab.linkUrl;
-  const LinkIcon =
-    lab.linkType === "download"
-      ? FileArchive
-      : lab.linkType === "watch"
-        ? PlayIcon
-        : GlobeIcon;
-  const linkLabel =
-    lab.linkType === "download" ? "Download" : lab.linkType === "watch" ? "Watch" : "Browse";
-  return (
-    <Card
-      className={cn(
-        "cursor-pointer border p-5 transition hover:border-primary/50 hover:shadow-md",
-        lab.locked && "cursor-not-allowed"
-      )}
-      onClick={() => !lab.locked && onClick()}
-    >
-      <div className="mb-3 flex items-center justify-between">
-        <div
-          className="flex h-10 w-10 items-center justify-center rounded-xl"
-          style={{ background: accent + "22", color: accent }}
-        >
-          <FlaskConical className="h-5 w-5" />
-        </div>
-        <div className="flex items-center gap-1.5">
-          {hasLink && (
-            <a
-              href={lab.linkUrl!}
-              target="_blank"
-              rel="noopener noreferrer"
-              onClick={(e) => e.stopPropagation()}
-              className="inline-flex items-center gap-1 rounded-md bg-background px-2 py-1 text-xs font-medium transition hover:bg-accent hover:text-white"
-            >
-              <LinkIcon className="h-3.5 w-3.5" />
-              {linkLabel}
-              <ExternalLink className="h-3 w-3" />
-            </a>
-          )}
-          {group && (
-            <Badge variant="secondary" className="max-w-[110px] truncate text-[11px]" style={{ color: accent }}>
-              {group.name}
-            </Badge>
-          )}
-        </div>
-      </div>
-      <h3 className="line-clamp-2 min-h-[2.5rem] text-sm font-semibold leading-tight">{lab.title}</h3>
-      <div className="mt-3 flex items-center justify-between">
-        <span className="text-xs font-medium text-muted-foreground">
-          {lab.modules.length} modules
-        </span>
-        {lab.locked ? (
-          <span className="flex items-center gap-1.5 text-sm font-medium text-muted-foreground">
-            Lab locked <Lock className="h-4 w-4" />
-          </span>
-        ) : (
-          <span className="flex items-center gap-1.5 text-sm font-medium" style={{ color: accent }}>
-            Open lab <ChevronRight className="h-4 w-4" />
-          </span>
-        )}
-      </div>
-    </Card>
-  );
-}
-
-function EmptyState({
-  icon: Icon,
-  title,
-  description,
-}: {
-  icon: typeof Link2;
-  title: string;
-  description: string;
-}) {
-  return (
-    <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed py-16 text-center">
-      <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-full bg-muted">
-        <Icon className="h-7 w-7 text-muted-foreground" />
-      </div>
-      <h3 className="text-lg font-semibold">{title}</h3>
-      <p className="mt-1 max-w-sm text-sm text-muted-foreground">{description}</p>
     </div>
   );
 }

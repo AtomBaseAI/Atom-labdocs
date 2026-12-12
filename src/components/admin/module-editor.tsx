@@ -408,7 +408,7 @@ export function ModuleEditor({ moduleId }: Props) {
                     <Eye className="h-3.5 w-3.5" /> Flow visible to users
                   </Label>
                   <p className="mt-0.5 text-[11px] text-muted-foreground">
-                    Turn off to hide the flow diagram / flow slide from the public view. Admins still see it here.
+                    Turn off to hide the entire Overview &amp; Flow slide — overview text and flow diagram — from the public view. Admins still see it here.
                   </p>
                 </div>
                 <Switch

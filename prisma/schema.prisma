@@ -18,7 +18,10 @@ model AdminUser {
   email     String   @unique
   name      String
   password  String // scrypt hash in "salt:hash" form — never store plain text
-  role      String   @default("admin") // "superadmin" | "admin"
+  role      String   @default("admin") // "superadmin" | "admin" | "educator"
+  // Endpoints this account may manage access for (educators only in practice;
+  // admins manage everything so the relation stays empty for them).
+  endpoints EndpointAccess[] @relation("EducatorEndpoints")
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
 
@@ -145,11 +148,18 @@ model EndpointAccess {
   id        String   @id @default(cuid())
   name      String
   token     String   @unique
-  expiresAt DateTime @map("expires_at")
+  // null = the link never expires; a date = time-limited link.
+  expiresAt DateTime? @map("expires_at")
   active    Boolean  @default(true)
-  // JSON map: { [courseId | labId]: "open" | "lock" } — anything not listed
-  // keeps its default public visibility.
+  // JSON map: { [courseId | labId | moduleId]: "open" | "lock" } — the most
+  // specific override (module > lab > course) wins; anything not listed keeps
+  // its default public visibility.
   overrides String   @default("{}") @map("overrides")
+  // Course scope of this link: JSON array of course ids the endpoint includes.
+  // null (legacy rows) = every course; [] = nothing shared yet.
+  courseIds String?  @map("course_ids")
+  // Educator accounts assigned to manage this endpoint's access overrides.
+  educators AdminUser[] @relation("EducatorEndpoints")
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
 

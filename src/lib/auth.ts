@@ -3,7 +3,8 @@ import CredentialsProvider from "next-auth/providers/credentials";
 import { db } from "@/lib/db";
 import { ensureSuperAdmin, verifyPassword } from "@/lib/password";
 
-// Roles: "superadmin" manages admin accounts, "admin" manages content.
+// Roles: "superadmin" manages admin accounts, "admin" manages content,
+// "educator" manages access overrides inside their assigned endpoints only.
 // Accounts live in the AdminUser table (hashed with scrypt, see lib/password).
 export const authOptions: NextAuthOptions = {
   session: { strategy: "jwt" },
@@ -51,25 +52,41 @@ export const authOptions: NextAuthOptions = {
   },
 };
 
-// Helper for API routes to check an admin session ("admin" or "superadmin")
-export async function requireAdmin(): Promise<boolean> {
+type SessionUser = { id?: string; role?: string } | undefined;
+
+async function sessionUser(): Promise<SessionUser> {
   const { getServerSession } = await import("next-auth");
   const session = await getServerSession(authOptions);
-  return !!session?.user;
+  return session?.user as SessionUser;
+}
+
+// Helper for API routes to check an admin session ("admin" or "superadmin").
+// Educators do NOT pass: their surface is limited to the educator endpoints
+// (/api/educator/*, /api/admin-users/me) so they can never touch content or
+// other accounts.
+export async function requireAdmin(): Promise<boolean> {
+  const user = await sessionUser();
+  return user?.role === "admin" || user?.role === "superadmin";
+}
+
+// Helper for API routes open to ANY signed-in account (educators included) —
+// self-service endpoints like /api/admin-users/me and the educator routes,
+// which additionally verify the caller's role/assignments themselves.
+export async function requireUser(): Promise<boolean> {
+  const user = await sessionUser();
+  return !!user;
 }
 
 // Helper for API routes that must only be callable by a superadmin
 export async function requireSuperAdmin(): Promise<boolean> {
-  const { getServerSession } = await import("next-auth");
-  const session = await getServerSession(authOptions);
-  const role = (session?.user as { role?: string } | undefined)?.role;
-  return role === "superadmin";
+  const user = await sessionUser();
+  return user?.role === "superadmin";
 }
 
-// Current authenticated admin's id + role (null when signed out)
+// Current authenticated account's id + role (null when signed out). Named
+// currentAdmin for history; educators are included — routes using it must
+// check the role themselves when they are admin-only.
 export async function currentAdmin(): Promise<{ id: string | null; role: string | null }> {
-  const { getServerSession } = await import("next-auth");
-  const session = await getServerSession(authOptions);
-  const user = session?.user as { id?: string; role?: string } | undefined;
+  const user = await sessionUser();
   return { id: user?.id ?? null, role: user?.role ?? null };
 }

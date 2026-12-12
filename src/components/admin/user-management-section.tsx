@@ -1,5 +1,12 @@
 "use client";
 
+// ─── User Management (admin section) ───
+// Layout: "Admin Accounts" first (full management for superadmins; plain
+// admins see and manage educator accounts only), then "My Account" as a
+// closed accordion — expand it to edit your display name / password.
+// Roles: superadmin manages everything, admin manages content + educators,
+// educator manages access overrides inside their assigned endpoints only.
+
 import { useState } from "react";
 import { useSession } from "next-auth/react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -8,6 +15,12 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Checkbox } from "@/components/ui/checkbox";
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@/components/ui/collapsible";
 import {
   Select,
   SelectContent,
@@ -34,7 +47,8 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { toast } from "@/hooks/use-toast";
-import type { AdminUser } from "@/lib/types";
+import { cn } from "@/lib/utils";
+import type { AdminUser, EndpointAccess } from "@/lib/types";
 import {
   KeyRound,
   Loader2,
@@ -43,6 +57,8 @@ import {
   Trash2,
   UserPlus,
   UserRound,
+  GraduationCap,
+  ChevronRight,
 } from "lucide-react";
 
 type SessionUser = {
@@ -60,6 +76,13 @@ function RoleBadge({ role }: { role: string }) {
       </Badge>
     );
   }
+  if (role === "educator") {
+    return (
+      <Badge className="gap-1 bg-sky-500/15 text-sky-700 dark:text-sky-300">
+        <GraduationCap className="h-3 w-3" /> Educator
+      </Badge>
+    );
+  }
   return (
     <Badge variant="secondary" className="gap-1">
       <UserRound className="h-3 w-3" /> Admin
@@ -67,7 +90,8 @@ function RoleBadge({ role }: { role: string }) {
   );
 }
 
-// ─── My Account: every signed-in admin can rename themselves & reset password ───
+// ─── My Account card: every signed-in account can rename itself & reset
+//     its own password ───
 function MyAccountCard({ me }: { me: SessionUser }) {
   const qc = useQueryClient();
   const meQuery = useQuery({
@@ -195,20 +219,126 @@ function MyAccountCard({ me }: { me: SessionUser }) {
   );
 }
 
+// ─── My Account section: a closed accordion — expand to edit and save ───
+export function MyAccountSection() {
+  const { data: session } = useSession();
+  const me = (session?.user as SessionUser | undefined) ?? {};
+  const [open, setOpen] = useState(false);
+  return (
+    <Collapsible open={open} onOpenChange={setOpen}>
+      <div className="overflow-hidden rounded-lg border">
+        <CollapsibleTrigger asChild>
+          <button
+            type="button"
+            aria-expanded={open}
+            className="flex w-full cursor-pointer items-center gap-2 px-3 py-2.5 text-left transition hover:bg-muted/40"
+          >
+            <ChevronRight
+              className={cn(
+                "h-4 w-4 shrink-0 text-muted-foreground transition-transform",
+                open && "rotate-90"
+              )}
+            />
+            <UserRound className="h-4 w-4 shrink-0 text-primary" />
+            <span className="text-sm font-semibold">My Account</span>
+            <RoleBadge role={me.role ?? "admin"} />
+            <span className="ml-auto text-xs text-muted-foreground">
+              {open ? "Collapse" : "Expand to edit"}
+            </span>
+          </button>
+        </CollapsibleTrigger>
+        <CollapsibleContent>
+          <div className="border-t p-3">
+            <MyAccountCard me={me} />
+          </div>
+        </CollapsibleContent>
+      </div>
+    </Collapsible>
+  );
+}
+
+// ─── Endpoint assignment checkbox list (educators only) ───
+function EndpointAssignment({
+  endpointIds,
+  onToggle,
+}: {
+  endpointIds: string[];
+  onToggle: (id: string, checked: boolean) => void;
+}) {
+  const endpointsQuery = useQuery({
+    queryKey: ["endpoints"],
+    queryFn: () =>
+      fetch("/api/endpoints").then((r) => {
+        if (!r.ok) throw new Error("Failed to load");
+        return r.json() as Promise<EndpointAccess[]>;
+      }),
+  });
+
+  if (endpointsQuery.isLoading) {
+    return <Skeleton className="h-16 w-full" />;
+  }
+  const endpoints = endpointsQuery.data ?? [];
+  return (
+    <div className="max-h-40 space-y-1 overflow-y-auto rounded-md border p-2">
+      {endpoints.length === 0 ? (
+        <p className="px-1 py-1 text-xs text-muted-foreground">
+          No endpoints yet — create one in Endpoint Access first.
+        </p>
+      ) : (
+        endpoints.map((ep) => (
+          <label
+            key={ep.id}
+            className="flex cursor-pointer items-center gap-2 rounded px-1.5 py-1 text-sm transition hover:bg-muted/40"
+          >
+            <Checkbox
+              checked={endpointIds.includes(ep.id)}
+              onCheckedChange={(v) => onToggle(ep.id, v === true)}
+            />
+            <span className="min-w-0 flex-1 truncate">{ep.name}</span>
+            <span className="text-[10px] text-muted-foreground">
+              {parseScopeCount(ep)}
+            </span>
+          </label>
+        ))
+      )}
+    </div>
+  );
+}
+
+// Scope summary text for an endpoint row in the assignment list.
+function parseScopeCount(ep: EndpointAccess): string {
+  try {
+    const parsed = JSON.parse(ep.courseIds ?? "null");
+    if (Array.isArray(parsed)) return `${parsed.length} courses`;
+  } catch {
+    // fall through
+  }
+  return "all courses";
+}
+
 // ─── Add / edit dialogs ───
-function AddUserDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (v: boolean) => void }) {
+function AddUserDialog({
+  open,
+  onOpenChange,
+  isSuper,
+}: {
+  open: boolean;
+  onOpenChange: (v: boolean) => void;
+  isSuper: boolean;
+}) {
   const qc = useQueryClient();
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [role, setRole] = useState("admin");
+  const [role, setRole] = useState(isSuper ? "admin" : "educator");
+  const [endpointIds, setEndpointIds] = useState<string[]>([]);
 
   const create = useMutation({
     mutationFn: () =>
       fetch("/api/admin-users", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name, email, password, role }),
+        body: JSON.stringify({ name, email, password, role, endpointIds }),
       }).then(async (r) => {
         if (!r.ok) {
           const err = await r.json().catch(() => ({}));
@@ -222,7 +352,8 @@ function AddUserDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (v
       setName("");
       setEmail("");
       setPassword("");
-      setRole("admin");
+      setRole(isSuper ? "admin" : "educator");
+      setEndpointIds([]);
       onOpenChange(false);
     },
     onError: (e: Error) => {
@@ -230,13 +361,19 @@ function AddUserDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (v
     },
   });
 
+  const toggleEndpoint = (id: string, checked: boolean) =>
+    setEndpointIds((prev) =>
+      checked ? [...prev, id] : prev.filter((x) => x !== id)
+    );
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Add admin account</DialogTitle>
+          <DialogTitle>Add account</DialogTitle>
           <DialogDescription>
-            Admins manage content. Superadmins also manage admin accounts.
+            Admins manage content. Educators manage lock settings inside their
+            assigned endpoints. Superadmins also manage accounts.
           </DialogDescription>
         </DialogHeader>
         <div className="space-y-3 py-1">
@@ -250,7 +387,7 @@ function AddUserDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (v
               type="email"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              placeholder="admin@example.com"
+              placeholder="educator@example.com"
             />
           </div>
           <div>
@@ -270,11 +407,25 @@ function AddUserDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (v
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="admin">Admin — content only</SelectItem>
-                <SelectItem value="superadmin">Superadmin — manage admins</SelectItem>
+                {isSuper && (
+                  <>
+                    <SelectItem value="admin">Admin — content only</SelectItem>
+                    <SelectItem value="superadmin">Superadmin — manage admins</SelectItem>
+                  </>
+                )}
+                <SelectItem value="educator">Educator — assigned endpoints</SelectItem>
               </SelectContent>
             </Select>
           </div>
+          {role === "educator" && (
+            <div>
+              <Label>Assigned endpoints</Label>
+              <p className="mb-1.5 text-[11px] text-muted-foreground">
+                The educator will see and manage lock settings for these links only.
+              </p>
+              <EndpointAssignment endpointIds={endpointIds} onToggle={toggleEndpoint} />
+            </div>
+          )}
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)} className="cursor-pointer">
@@ -298,23 +449,27 @@ function EditUserDialog({
   user,
   open,
   onOpenChange,
+  isSuper,
 }: {
   user: AdminUser | null;
   open: boolean;
   onOpenChange: (v: boolean) => void;
+  isSuper: boolean;
 }) {
   const qc = useQueryClient();
   const [name, setName] = useState("");
   const [role, setRole] = useState("admin");
+  const [endpointIds, setEndpointIds] = useState<string[]>([]);
   const [hydratedId, setHydratedId] = useState<string | null>(null);
   if (user && open && hydratedId !== user.id) {
     setHydratedId(user.id);
     setName(user.name);
     setRole(user.role);
+    setEndpointIds(user.endpointIds ?? []);
   }
 
   const patch = useMutation({
-    mutationFn: (body: Record<string, string>) =>
+    mutationFn: (body: Record<string, unknown>) =>
       fetch(`/api/admin-users/${user?.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
@@ -336,6 +491,15 @@ function EditUserDialog({
     },
   });
 
+  const toggleEndpoint = (id: string, checked: boolean) =>
+    setEndpointIds((prev) =>
+      checked ? [...prev, id] : prev.filter((x) => x !== id)
+    );
+
+  // Plain admins manage educators without changing roles.
+  const showRoleSelect = isSuper;
+  const showAssignment = isSuper ? role === "educator" : user?.role === "educator";
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent>
@@ -348,24 +512,46 @@ function EditUserDialog({
             <Label>Name</Label>
             <Input value={name} onChange={(e) => setName(e.target.value)} />
           </div>
-          <div>
-            <Label>Role</Label>
-            <Select value={role} onValueChange={setRole}>
-              <SelectTrigger className="mt-1">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="admin">Admin — content only</SelectItem>
-                <SelectItem value="superadmin">Superadmin — manage admins</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
+          {showRoleSelect && (
+            <div>
+              <Label>Role</Label>
+              <Select value={role} onValueChange={setRole}>
+                <SelectTrigger className="mt-1">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="admin">Admin — content only</SelectItem>
+                  <SelectItem value="superadmin">Superadmin — manage admins</SelectItem>
+                  <SelectItem value="educator">Educator — assigned endpoints</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+          )}
+          {showAssignment && (
+            <div>
+              <Label>Assigned endpoints</Label>
+              <p className="mb-1.5 text-[11px] text-muted-foreground">
+                The educator sees and manages lock settings for these links only.
+              </p>
+              <EndpointAssignment endpointIds={endpointIds} onToggle={toggleEndpoint} />
+            </div>
+          )}
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)} className="cursor-pointer">
             Cancel
           </Button>
-          <Button onClick={() => patch.mutate({ name, role })} disabled={patch.isPending} className="gap-1.5">
+          <Button
+            onClick={() =>
+              patch.mutate({
+                name,
+                ...(showRoleSelect ? { role } : {}),
+                endpointIds,
+              })
+            }
+            disabled={patch.isPending}
+            className="gap-1.5"
+          >
             {patch.isPending && <Loader2 className="h-4 w-4 animate-spin" />}
             Save
           </Button>
@@ -456,11 +642,12 @@ function ResetPasswordDialog({
   );
 }
 
-// ─── Main section ───
+// ─── Main section: Admin Accounts first, then My Account (accordion) ───
 export function UserManagementSection() {
   const { data: session } = useSession();
   const me = (session?.user as SessionUser | undefined) ?? {};
   const isSuper = me.role === "superadmin";
+  const canManage = isSuper || me.role === "admin";
   const qc = useQueryClient();
 
   const usersQuery = useQuery({
@@ -470,7 +657,7 @@ export function UserManagementSection() {
         if (!r.ok) throw new Error("Failed to load");
         return r.json() as Promise<AdminUser[]>;
       }),
-    enabled: isSuper,
+    enabled: canManage,
   });
 
   const [addOpen, setAddOpen] = useState(false);
@@ -498,114 +685,126 @@ export function UserManagementSection() {
     },
   });
 
+  if (!canManage) return null;
+
   return (
     <div className="space-y-5">
-      {/* My account — available to every signed-in admin */}
+      {/* Admin accounts — superadmins manage everyone; plain admins manage
+          educators only (the API filters the list for them). */}
       <div className="space-y-3">
-        <div className="flex items-center gap-2">
-          <UserRound className="h-4 w-4 text-primary" />
-          <h3 className="text-sm font-semibold">My Account</h3>
-          <RoleBadge role={me.role ?? "admin"} />
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <ShieldCheck className="h-4 w-4 text-primary" />
+            <h3 className="text-sm font-semibold">Admin Accounts</h3>
+            <span className="text-xs text-muted-foreground">
+              ({usersQuery.data?.length ?? "…"}) —{" "}
+              {isSuper
+                ? "add, edit, delete or reset passwords"
+                : "manage educator accounts and their endpoint assignments"}
+            </span>
+          </div>
+          <Button onClick={() => setAddOpen(true)} size="sm" className="gap-1.5">
+            <UserPlus className="h-4 w-4" /> Add account
+          </Button>
         </div>
-        <MyAccountCard me={me} />
+
+        {usersQuery.isLoading ? (
+          <div className="space-y-2">
+            <Skeleton className="h-10 w-full" />
+            <Skeleton className="h-10 w-full" />
+          </div>
+        ) : usersQuery.isError ? (
+          <p className="py-2 text-sm text-destructive">Failed to load accounts.</p>
+        ) : usersQuery.data?.length === 0 ? (
+          <p className="py-3 text-center text-xs text-muted-foreground">
+            No educator accounts yet. Use “Add account” to create one.
+          </p>
+        ) : (
+          <div className="overflow-hidden rounded-lg border">
+            {usersQuery.data?.map((u, i) => (
+              <div
+                key={u.id}
+                className={`flex flex-wrap items-center gap-3 px-3 py-2.5 ${
+                  i > 0 ? "border-t" : ""
+                }`}
+              >
+                <div className="min-w-0 flex-1">
+                  <p className="flex flex-wrap items-center gap-1.5 text-sm font-medium">
+                    <span className="truncate">{u.name}</span>
+                    {u.id === me.id && (
+                      <span className="rounded bg-primary/10 px-1.5 py-0.5 text-[9px] font-semibold uppercase text-primary">
+                        You
+                      </span>
+                    )}
+                  </p>
+                  <p className="truncate text-xs text-muted-foreground">
+                    {u.email}
+                    {u.role === "educator" &&
+                      ` · ${u.endpointIds?.length ?? 0} endpoint${(u.endpointIds?.length ?? 0) === 1 ? "" : "s"} assigned`}
+                  </p>
+                </div>
+                <RoleBadge role={u.role} />
+                <div className="flex items-center gap-1">
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="h-8 w-8"
+                    title="Edit account"
+                    onClick={() => setEditUser(u)}
+                  >
+                    <Pencil className="h-4 w-4" />
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="h-8 w-8"
+                    title="Reset password"
+                    onClick={() => setPwUser(u)}
+                  >
+                    <KeyRound className="h-4 w-4" />
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="h-8 w-8 text-muted-foreground hover:text-destructive"
+                    title={
+                      u.id === me.id
+                        ? "You cannot delete your own account"
+                        : u.role === "superadmin"
+                          ? "Superadmin accounts cannot be deleted"
+                          : isSuper || u.role === "educator"
+                            ? "Delete account"
+                            : "Admins can only delete educator accounts"
+                    }
+                    disabled={u.id === me.id || u.role === "superadmin" || (!isSuper && u.role !== "educator")}
+                    onClick={() => setDelUser(u)}
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </Button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
 
-      {/* Full management — superadmin only */}
-      {isSuper && (
-        <div className="space-y-3 border-t pt-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <ShieldCheck className="h-4 w-4 text-primary" />
-              <h3 className="text-sm font-semibold">Admin Accounts</h3>
-              <span className="text-xs text-muted-foreground">
-                ({usersQuery.data?.length ?? "…"}) — add, edit, delete or reset passwords
-              </span>
-            </div>
-            <Button onClick={() => setAddOpen(true)} size="sm" className="gap-1.5">
-              <UserPlus className="h-4 w-4" /> Add admin
-            </Button>
-          </div>
+      {/* My Account — closed accordion, expand to edit and save */}
+      <MyAccountSection />
 
-          {usersQuery.isLoading ? (
-            <div className="space-y-2">
-              <Skeleton className="h-10 w-full" />
-              <Skeleton className="h-10 w-full" />
-            </div>
-          ) : usersQuery.isError ? (
-            <p className="py-2 text-sm text-destructive">Failed to load accounts.</p>
-          ) : (
-            <div className="overflow-hidden rounded-lg border">
-              {usersQuery.data?.map((u, i) => (
-                <div
-                  key={u.id}
-                  className={`flex flex-wrap items-center gap-3 px-3 py-2.5 ${
-                    i > 0 ? "border-t" : ""
-                  }`}
-                >
-                  <div className="min-w-0 flex-1">
-                    <p className="flex flex-wrap items-center gap-1.5 text-sm font-medium">
-                      <span className="truncate">{u.name}</span>
-                      {u.id === me.id && (
-                        <span className="rounded bg-primary/10 px-1.5 py-0.5 text-[9px] font-semibold uppercase text-primary">
-                          You
-                        </span>
-                      )}
-                    </p>
-                    <p className="truncate text-xs text-muted-foreground">{u.email}</p>
-                  </div>
-                  <RoleBadge role={u.role} />
-                  <div className="flex items-center gap-1">
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      className="h-8 w-8"
-                      title="Edit account"
-                      onClick={() => setEditUser(u)}
-                    >
-                      <Pencil className="h-4 w-4" />
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      className="h-8 w-8"
-                      title="Reset password"
-                      onClick={() => setPwUser(u)}
-                    >
-                      <KeyRound className="h-4 w-4" />
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      className="h-8 w-8 text-muted-foreground hover:text-destructive"
-                      title={
-                        u.id === me.id
-                          ? "You cannot delete your own account"
-                          : u.role === "superadmin"
-                            ? "Superadmin accounts cannot be deleted"
-                            : "Delete account"
-                      }
-                      disabled={u.id === me.id || u.role === "superadmin"}
-                      onClick={() => setDelUser(u)}
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </Button>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-      )}
-
-      <AddUserDialog open={addOpen} onOpenChange={setAddOpen} />
-      <EditUserDialog user={editUser} open={!!editUser} onOpenChange={(v) => !v && setEditUser(null)} />
+      <AddUserDialog open={addOpen} onOpenChange={setAddOpen} isSuper={isSuper} />
+      <EditUserDialog
+        user={editUser}
+        open={!!editUser}
+        onOpenChange={(v) => !v && setEditUser(null)}
+        isSuper={isSuper}
+      />
       <ResetPasswordDialog user={pwUser} open={!!pwUser} onOpenChange={(v) => !v && setPwUser(null)} />
 
       {/* Delete confirmation */}
       <AlertDialog open={!!delUser} onOpenChange={(v) => !v && setDelUser(null)}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Delete admin account?</AlertDialogTitle>
+            <AlertDialogTitle>Delete account?</AlertDialogTitle>
             <AlertDialogDescription>
               This permanently deletes the account “{delUser?.name}” ({delUser?.email}). They will
               no longer be able to sign in.

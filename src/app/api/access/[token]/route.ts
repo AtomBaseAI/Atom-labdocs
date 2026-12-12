@@ -1,15 +1,22 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
-import { parseOverrides, resolveEndpointAccess } from "@/lib/endpoint-access";
+import {
+  parseOverrides,
+  parseCourseIds,
+  resolveScopedAccess,
+} from "@/lib/endpoint-access";
 
 // ─── Endpoint Access: public browse tree for a share link ───
 // GET /api/access/[token]
-// Validates the token (exists, active, not expired) and returns the full
-// course → lab → module tree with each node's access resolved through the
-// endpoint's overrides ("open" | "lock" per course/lab). This is completely
-// independent of the default public access setup: nodes forced "open" are
-// included and unlocked even when publicly hidden/locked.
-// Never exposes admin-only data; expired/invalid links get valid:false.
+// Validates the token (exists, active, not expired) and returns the course →
+// lab → module tree with each node's access resolved through the endpoint's
+// overrides ("open" | "lock" per course/lab/module — the most specific
+// override wins). The endpoint's course scope (course_ids) limits which
+// courses the link includes at all; null scope (legacy links) includes every
+// course. Endpoint links are grants: publicly LOCKED content is accessible
+// through them by default, while HIDDEN content stays hidden unless an
+// override forces it open. Never exposes admin-only data; expired/invalid
+// links get valid:false.
 
 export async function GET(
   _req: NextRequest,
@@ -28,7 +35,8 @@ export async function GET(
       endpoint: { name: endpoint.name, expiresAt: endpoint.expiresAt },
     });
   }
-  const expired = endpoint.expiresAt.getTime() <= Date.now();
+  // expiresAt null = the link never expires.
+  const expired = endpoint.expiresAt ? endpoint.expiresAt.getTime() <= Date.now() : false;
   if (expired) {
     return NextResponse.json({
       valid: false,
@@ -38,8 +46,12 @@ export async function GET(
   }
 
   const overrides = parseOverrides(endpoint.overrides);
+  const scope = parseCourseIds(endpoint.courseIds);
 
   const courses = await db.course.findMany({
+    // Scoped links only include the courses picked in the wizard; legacy
+    // links (scope null) include everything.
+    where: scope ? { id: { in: scope } } : undefined,
     orderBy: { order: "asc" },
     include: {
       group: true,
@@ -56,12 +68,12 @@ export async function GET(
   });
 
   const payload = courses
-    // Resolve course access under this endpoint; hidden courses are excluded
-    // unless an override forces them open (resolveEndpointAccess handles it).
+    // Resolve course access under this endpoint. The public "locked" flag is
+    // deliberately ignored (links are grants) — only an explicit override
+    // "lock" locks. Hidden courses are excluded unless forced open.
     .map((course) => {
-      const cAcc = resolveEndpointAccess(overrides, course.id, course.hidden, course.locked);
+      const cAcc = resolveScopedAccess(overrides, [course.id], course.hidden, false);
       if (cAcc.hidden) return null;
-      const courseOv = overrides[course.id];
       return {
         id: course.id,
         title: course.title,
@@ -73,43 +85,39 @@ export async function GET(
           : null,
         labs: course.labs
           .map((lab) => {
-            const lAcc = resolveEndpointAccess(overrides, lab.id, lab.hidden, lab.locked);
-            // A locked course locks every lab inside it (they stay visible so
-            // users can see what exists, matching the public locked semantics).
-            const locked = lAcc.locked || cAcc.locked;
+            // Lab override wins over the course override; with no lab
+            // override, the course's effective state propagates down.
+            const lAcc = resolveScopedAccess(
+              overrides,
+              [lab.id, course.id],
+              lab.hidden,
+              false
+            );
             if (lAcc.hidden) return null;
-            const labOv = overrides[lab.id];
-            const forceOpen = courseOv === "open" || labOv === "open";
-            const forceLock = courseOv === "lock" || labOv === "lock";
             return {
               id: lab.id,
               title: lab.title,
-              locked,
+              locked: lAcc.locked,
               linkType: lab.linkType,
               linkUrl: lab.linkUrl,
               modules: lab.modules
                 .map((mod) => {
-                  // Modules inherit the endpoint overrides of their ancestors:
-                  // an "open" course/lab exposes every module and slide inside
-                  // (even publicly hidden/locked ones); "lock" locks them all;
-                  // otherwise the module's own public flags apply.
-                  let modLocked: boolean;
-                  let visible: boolean;
-                  if (forceLock) {
-                    modLocked = true;
-                    visible = true;
-                  } else if (forceOpen) {
-                    modLocked = false;
-                    visible = true;
-                  } else {
-                    visible = !mod.hidden;
-                    modLocked = locked || mod.locked;
-                  }
-                  if (!visible) return null;
+                  // Module override wins over lab/course overrides: an
+                  // "open" module opens even inside a locked course (useful
+                  // as a preview), a "lock"ed module stays visible but
+                  // locked. Without any override the lab's effective state
+                  // and the module's public flags apply.
+                  const mAcc = resolveScopedAccess(
+                    overrides,
+                    [mod.id, lab.id, course.id],
+                    mod.hidden,
+                    false
+                  );
+                  if (mAcc.hidden) return null;
                   return {
                     id: mod.id,
                     title: mod.title,
-                    locked: modLocked,
+                    locked: mAcc.locked,
                     stepCount: mod._count?.steps ?? 0,
                     overview: mod.overview,
                     flowHidden: mod.flowHidden,

@@ -6,6 +6,7 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useAppStore } from "@/store/app-store";
 import { PublicView } from "@/components/public/public-view";
 import { AdminView } from "@/components/admin/admin-view";
+import { EducatorView } from "@/components/admin/educator-view";
 import { AdminLoginDialog } from "@/components/admin/admin-login-dialog";
 import { Button } from "@/components/ui/button";
 import {
@@ -36,7 +37,9 @@ export default function Home() {
   const [loginOpen, setLoginOpen] = useState(false);
   const [pendingAdmin, setPendingAdmin] = useState(false);
 
-  const isAdmin = !!session?.user;
+  const role = (session?.user as { role?: string } | undefined)?.role;
+  const isAdmin = role === "superadmin" || role === "admin";
+  const isEducator = role === "educator";
 
   const coursesQuery = useQuery({
     queryKey: ["courses"],
@@ -59,7 +62,7 @@ export default function Home() {
   const isEmpty = !coursesQuery.isLoading && (coursesQuery.data?.length ?? 0) === 0;
 
   const handleAdminClick = () => {
-    if (isAdmin) {
+    if (isAdmin || isEducator) {
       setMode("admin");
     } else {
       setPendingAdmin(true);
@@ -71,7 +74,7 @@ export default function Home() {
     if (pendingAdmin) {
       setMode("admin");
       setPendingAdmin(false);
-      toast({ title: "Welcome, Admin!", description: "You now have access to the admin panel." });
+      toast({ title: "Welcome back!", description: "You now have access to your dashboard." });
     }
   };
 
@@ -115,12 +118,12 @@ export default function Home() {
               </Button>
             )}
 
-            {mode === "admin" && isAdmin && (
+            {mode === "admin" && (isAdmin || isEducator) && (
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
                   <Button variant="outline" size="sm" className="gap-1.5">
                     <ShieldCheck className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
-                    <span>Admin</span>
+                    <span>{isEducator ? "Educator" : "Admin"}</span>
                     <ChevronDown className="h-3.5 w-3.5 text-muted-foreground" />
                   </Button>
                 </DropdownMenuTrigger>
@@ -133,7 +136,7 @@ export default function Home() {
                       </span>
                       <div className="min-w-0">
                         <p className="truncate text-xs font-medium leading-tight">
-                          {session.user?.email ?? "Admin"}
+                          {session?.user?.email ?? "Signed in"}
                         </p>
                         <p className="text-[10px] uppercase tracking-wide text-muted-foreground">
                           Signed in
@@ -178,9 +181,9 @@ export default function Home() {
       <main
         className={cn(
           "w-full flex-1 px-4 py-6 md:py-8 md:px-6",
-          // Public + logged-in admin use the full viewport width; only the
-          // admin-locked (sign-in) screen stays centered for readability.
-          mode === "admin" && !isAdmin ? "mx-auto max-w-6xl" : ""
+          // Public + signed-in dashboards use the full viewport width; only
+          // the admin-locked (sign-in) screen stays centered for readability.
+          mode === "admin" && !isAdmin && !isEducator ? "mx-auto max-w-6xl" : ""
         )}
       >
         {mode === "public" ? (
@@ -189,6 +192,8 @@ export default function Home() {
           </Suspense>
         ) : isAdmin ? (
           <AdminView />
+        ) : isEducator ? (
+          <EducatorView />
         ) : (
           <AdminLocked onLogin={() => { setPendingAdmin(true); setLoginOpen(true); }} loading={status === "loading"} />
         )}
@@ -243,12 +248,13 @@ function AdminLocked({ onLogin, loading }: { onLogin: () => void; loading: boole
           <div className="mb-4 flex h-16 w-16 items-center justify-center rounded-full bg-primary/10">
             <ShieldCheck className="h-8 w-8 text-primary" />
           </div>
-          <h2 className="text-xl font-bold">Admin access required</h2>
+          <h2 className="text-xl font-bold">Sign in required</h2>
           <p className="mt-1.5 max-w-sm text-sm text-muted-foreground">
-            The admin panel is protected. Please sign in with admin credentials to manage courses, labs, and modules.
+            This area is protected. Sign in with your admin or educator account
+            to open your dashboard.
           </p>
           <Button className="mt-5 gap-1.5" onClick={onLogin}>
-            <ShieldCheck className="h-4 w-4" /> Sign in as admin
+            <ShieldCheck className="h-4 w-4" /> Sign in to continue
           </Button>
         </>
       )}

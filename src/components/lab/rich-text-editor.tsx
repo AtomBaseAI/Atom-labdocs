@@ -4,15 +4,30 @@ import { useEffect, useRef } from "react";
 import { useEditor, EditorContent } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import { Underline } from "@tiptap/extension-underline";
-import { TextStyle } from "@tiptap/extension-text-style";
+import {
+  TextStyle,
+  // Paste-fidelity attribute extensions: they register global attributes on
+  // the textStyle mark so inline styles from PASTED source content
+  // (font size/family, background color, line height…) parse into the
+  // document instead of being dropped by the schema.
+  FontSize,
+  FontFamily,
+  BackgroundColor,
+  LineHeight,
+} from "@tiptap/extension-text-style";
 import { Color } from "@tiptap/extension-color";
 import { Highlight } from "@tiptap/extension-highlight";
 import { Table } from "@tiptap/extension-table";
 import { TableRow } from "@tiptap/extension-table-row";
 import { Link } from "@tiptap/extension-link";
 import { Placeholder } from "@tiptap/extension-placeholder";
-import { TableCellWithColor } from "@/components/lab/tiptap-extensions";
-import { TableHeaderWithColor } from "@/components/lab/tiptap-extensions";
+import {
+  TableCellWithColor,
+  TableHeaderWithColor,
+  PastedTextAlign,
+  SubscriptMark,
+  SuperscriptMark,
+} from "@/components/lab/tiptap-extensions";
 import { RichTextToolbar } from "@/components/lab/rich-text-toolbar";
 import { cn } from "@/lib/utils";
 
@@ -41,13 +56,27 @@ export function RichTextEditor({
 
   const editor = useEditor({
     extensions: [
+      // StarterKit v3 already bundles `underline` and `link`; disable those
+      // two here so the explicitly configured versions below are the only
+      // instances (duplicate names previously triggered a tiptap warning and
+      // left the Link options like openOnClick:false unreliable).
       StarterKit.configure({
         heading: {
           levels: [2, 3],
         },
+        underline: false,
+        link: false,
       }),
       Underline,
       TextStyle,
+      // Inline-style attributes preserved from pasted source content
+      FontSize,
+      FontFamily,
+      BackgroundColor,
+      LineHeight,
+      PastedTextAlign,
+      SubscriptMark,
+      SuperscriptMark,
       Color,
       Highlight.configure({
         multicolor: true,

@@ -151,7 +151,7 @@ export const DOWNLOAD_BUTTON_BG = "#7700ff";
 
 // ─── Endpoint Access (presigned-style share links) ───
 
-// Per-course / per-lab access override for an endpoint link:
+// Per-course / per-lab / per-module access override for an endpoint link:
 //   "open" — force visible + openable, even if publicly hidden/locked
 //   "lock" — force visible but locked, even if publicly open
 // Absent — keep the default public behavior.
@@ -162,50 +162,64 @@ export type EndpointAccess = {
   id: string;
   name: string;
   token: string;
-  expiresAt: string;
+  expiresAt: string | null; // null = the link never expires
   active: boolean;
   overrides: string; // JSON string of EndpointOverrides
+  courseIds: string | null; // JSON string of course id[] — null = all courses (legacy)
   createdAt: string;
   updatedAt: string;
 };
 
-// Resolve the effective hidden/locked state for a course or lab under an
-// endpoint, given its public flags and any endpoint override. "open" always
-// wins over public flags; "lock" forces a visible-but-locked state; with no
-// override the public flags apply unchanged.
+// Resolve the effective hidden/locked state for a node of the endpoint tree.
+// `chain` lists the node's own id FIRST, then its ancestors (module → lab →
+// course): the most specific override wins, so admins can lock a whole
+// course yet still open one module inside it. Without any override along the
+// chain, the node's public flags apply unchanged.
+export function resolveScopedAccess(
+  overrides: EndpointOverrides,
+  chain: string[],
+  publicHidden: boolean,
+  publicLocked: boolean
+): { hidden: boolean; locked: boolean } {
+  for (const id of chain) {
+    const ov = overrides[id];
+    if (ov === "open") return { hidden: false, locked: false };
+    if (ov === "lock") return { hidden: false, locked: true };
+  }
+  return { hidden: publicHidden, locked: publicLocked };
+}
+
 export function resolveEndpointAccess(
   overrides: EndpointOverrides,
   id: string,
   publicHidden: boolean,
   publicLocked: boolean
 ): { hidden: boolean; locked: boolean } {
-  const ov = overrides[id];
-  if (ov === "open") return { hidden: false, locked: false };
-  if (ov === "lock") return { hidden: false, locked: true };
-  return { hidden: publicHidden, locked: publicLocked };
+  return resolveScopedAccess(overrides, [id], publicHidden, publicLocked);
 }
 
 // ─── Admin accounts (user management) ───
-export type AdminRole = "superadmin" | "admin";
+export type AdminRole = "superadmin" | "admin" | "educator";
 
 export type AdminUser = {
   id: string;
   email: string;
   name: string;
   role: AdminRole;
+  // Endpoints assigned for educators to manage access overrides on.
+  endpointIds?: string[];
   createdAt: string;
   updatedAt: string;
 };
 
 // Whether the public view should show the "Overview & Flow" slide for a
-// module. The slide is hidden when the admin hid the flow diagram and there
-// is no overview text left to show on it.
+// module. Hiding the flow hides the ENTIRE slide from the public view —
+// overview text and flow diagram together — so no part of the flow page
+// leaks. Admins still see everything in the editor.
 export function hasOverviewSlide(
-  m: Pick<Module, "overview" | "flowHidden">
+  m: Pick<Module, "flowHidden">
 ): boolean {
-  if (!m.flowHidden) return true;
-  const text = (m.overview ?? "").replace(/<[^>]*>/g, "").trim();
-  return text.length > 0;
+  return !m.flowHidden;
 }
 
 // Resolve the accent color for a course from its Course Group.

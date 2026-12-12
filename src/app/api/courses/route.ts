@@ -3,35 +3,59 @@ import { db } from "@/lib/db";
 import { requireAdmin } from "@/lib/auth";
 
 // GET: public returns only non-hidden courses; admin (with ?admin=1) returns all.
+// ?withNested=1 (admin) additionally returns the full course → lab tree with
+// real lab rows (id/title/flags) instead of bare module counts — used by the
+// Endpoint Access customization dialog, whose per-lab rows need lab ids and
+// titles to render (they came back blank without this).
 export async function GET(req: NextRequest) {
   const adminMode = req.nextUrl.searchParams.get("admin") === "1";
   const includeHidden = adminMode && (await requireAdmin());
+  const withNested = req.nextUrl.searchParams.get("withNested") === "1";
 
-  const courses = await db.course.findMany({
-    where: includeHidden ? undefined : { hidden: false },
-    orderBy: { order: "asc" },
-    include: {
-      group: true,
-      _count: {
-        select: {
-          labs: includeHidden ? true : { where: { hidden: false } },
+  const courses = withNested && includeHidden
+    ? await db.course.findMany({
+        orderBy: { order: "asc" },
+        include: {
+          group: true,
+          labs: {
+            orderBy: { order: "asc" },
+            // Modules needed by the Endpoint Access tree so labs can expand
+            // into lockable module rows.
+            include: {
+              modules: {
+                orderBy: { order: "asc" },
+                select: { id: true, title: true, hidden: true, locked: true },
+              },
+            },
+          },
+          _count: { select: { labs: true } },
         },
-      },
-      // Nested module counts per course (via labs) so the admin dashboard can
-      // show a real Modules total. Filters mirror the labs filter above so the
-      // public + admin views stay consistent.
-      labs: {
+      })
+    : await db.course.findMany({
         where: includeHidden ? undefined : { hidden: false },
-        select: {
+        orderBy: { order: "asc" },
+        include: {
+          group: true,
           _count: {
             select: {
-              modules: includeHidden ? true : { where: { hidden: false } },
+              labs: includeHidden ? true : { where: { hidden: false } },
+            },
+          },
+          // Nested module counts per course (via labs) so the admin dashboard can
+          // show a real Modules total. Filters mirror the labs filter above so the
+          // public + admin views stay consistent.
+          labs: {
+            where: includeHidden ? undefined : { hidden: false },
+            select: {
+              _count: {
+                select: {
+                  modules: includeHidden ? true : { where: { hidden: false } },
+                },
+              },
             },
           },
         },
-      },
-    },
-  });
+      });
   return NextResponse.json(courses);
 }
 
