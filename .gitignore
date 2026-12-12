@@ -192,3 +192,5 @@ storybook-static/
 !.gitkeep
 next-env.d.ts
 bun.lock
+/prisma/migrations/20261211213735_x
+/prisma/migrations
